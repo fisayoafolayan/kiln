@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.13] 
 
 ### Fixed
 - New projects failed to compile after `go mod tidy`: it picked the latest bob,
