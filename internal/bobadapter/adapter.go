@@ -1,5 +1,3 @@
-// Package bobadapter converts bob's drivers.DBInfo into kiln's ir.Schema.
-// Used by both the kiln CLI and the bob plugin.
 package bobadapter
 
 import (
@@ -13,7 +11,6 @@ import (
 
 var varcharLenRe = regexp.MustCompile(`(?i)(?:var)?char\((\d+)\)`)
 
-// ConvertDBInfo converts bob's DBInfo into kiln's ir.Schema.
 func ConvertDBInfo[T, C, I any](info *drivers.DBInfo[T, C, I], driver ir.Driver, exclude map[string]bool) *ir.Schema {
 	schema := &ir.Schema{
 		Driver:   driver,
@@ -32,7 +29,6 @@ func ConvertDBInfo[T, C, I any](info *drivers.DBInfo[T, C, I], driver ir.Driver,
 		schema.TableMap[t.Name] = t
 	}
 
-	// Wire up foreign keys.
 	for _, dt := range info.Tables {
 		t, ok := schema.TableMap[dt.Name]
 		if !ok {
@@ -61,7 +57,6 @@ func ConvertDBInfo[T, C, I any](info *drivers.DBInfo[T, C, I], driver ir.Driver,
 		}
 	}
 
-	// Apply enum values from CHECK constraints.
 	for _, dt := range info.Tables {
 		t, ok := schema.TableMap[dt.Name]
 		if !ok {
@@ -83,7 +78,6 @@ func ConvertDBInfo[T, C, I any](info *drivers.DBInfo[T, C, I], driver ir.Driver,
 		}
 	}
 
-	// Apply enum values from bob's native enum detection.
 	if len(info.Enums) > 0 {
 		enumMap := make(map[string][]string, len(info.Enums))
 		for _, e := range info.Enums {
@@ -100,103 +94,9 @@ func ConvertDBInfo[T, C, I any](info *drivers.DBInfo[T, C, I], driver ir.Driver,
 		}
 	}
 
-	// Classify junction tables: composite PK tables that are pure M2M junctions
-	// get removed from the schema and converted to ManyToMany relationships.
-	classifyJunctions(schema)
+	schema.ClassifyJunctions()
 
 	return schema
-}
-
-// classifyJunctions identifies junction tables among composite-PK tables in the
-// schema, removes them from Tables/TableMap, and wires up ManyToMany on both sides.
-// A table is a junction if: exactly 2 PK columns, exactly 2 FKs, each FK column
-// is a PK column, and both FK targets are in the schema.
-func classifyJunctions(schema *ir.Schema) {
-	var junctions []*ir.Table
-	for _, t := range schema.Tables {
-		if !t.HasCompositePK() || len(t.PrimaryKeys) != 2 {
-			continue
-		}
-		if len(t.ForeignKeys) != 2 {
-			continue
-		}
-		pkSet := map[string]bool{}
-		for _, pk := range t.PrimaryKeys {
-			pkSet[pk.Name] = true
-		}
-		// Each FK's source column must be a PK column.
-		valid := true
-		for _, fk := range t.ForeignKeys {
-			if !pkSet[fk.SourceColumn.Name] {
-				valid = false
-				break
-			}
-		}
-		if !valid {
-			continue
-		}
-		junctions = append(junctions, t)
-	}
-
-	// Remove junction tables from the schema.
-	for _, jt := range junctions {
-		delete(schema.TableMap, jt.Name)
-	}
-	filtered := make([]*ir.Table, 0, len(schema.Tables)-len(junctions))
-	junctionSet := map[string]bool{}
-	for _, jt := range junctions {
-		junctionSet[jt.Name] = true
-	}
-	for _, t := range schema.Tables {
-		if !junctionSet[t.Name] {
-			filtered = append(filtered, t)
-		}
-	}
-	schema.Tables = filtered
-
-	// Wire up M2M on both sides.
-	for _, jt := range junctions {
-		fk0 := jt.ForeignKeys[0]
-		fk1 := jt.ForeignKeys[1]
-
-		// Collect extra columns (non-PK).
-		pkSet := map[string]bool{}
-		for _, pk := range jt.PrimaryKeys {
-			pkSet[pk.Name] = true
-		}
-		var extraCols []*ir.Column
-		for _, c := range jt.Columns {
-			if !pkSet[c.Name] {
-				extraCols = append(extraCols, c)
-			}
-		}
-
-		fk0.TargetTable.ManyToMany = append(fk0.TargetTable.ManyToMany, &ir.ManyToMany{
-			JunctionTable:     jt.Name,
-			JunctionSourceCol: fk0.SourceColumn.Name,
-			JunctionTargetCol: fk1.SourceColumn.Name,
-			TargetTable:       fk1.TargetTable,
-			ExtraColumns:      extraCols,
-		})
-		fk1.TargetTable.ManyToMany = append(fk1.TargetTable.ManyToMany, &ir.ManyToMany{
-			JunctionTable:     jt.Name,
-			JunctionSourceCol: fk1.SourceColumn.Name,
-			JunctionTargetCol: fk0.SourceColumn.Name,
-			TargetTable:       fk0.TargetTable,
-			ExtraColumns:      extraCols,
-		})
-
-		// Clean up: remove junction FKs from target tables' ReferencedBy.
-		for _, target := range []*ir.Table{fk0.TargetTable, fk1.TargetTable} {
-			var kept []*ir.ForeignKey
-			for _, ref := range target.ReferencedBy {
-				if ref.SourceTable.Name != jt.Name {
-					kept = append(kept, ref)
-				}
-			}
-			target.ReferencedBy = kept
-		}
-	}
 }
 
 func convertTable[C, I any](dt drivers.Table[C, I]) *ir.Table {
@@ -273,31 +173,37 @@ func extractColumn(dc any) *columnData {
 	return nil
 }
 
-// GoTypeFromString maps a Go type string to an ir.GoType.
 func GoTypeFromString(s string) ir.GoType {
 	if strings.HasPrefix(s, "null.Val[") || strings.HasPrefix(s, "omitnull.Val[") {
-		inner := s[strings.Index(s, "[")+1 : len(s)-1]
-		return ir.NullableOf(GoTypeFromString(inner))
+		_, inner, _ := strings.Cut(s, "[")
+		return ir.NullableOf(GoTypeFromString(inner[:len(inner)-1]))
 	}
-	if strings.HasPrefix(s, "[]") {
-		switch s[2:] {
-		case "byte":
+	if inner, ok := strings.CutPrefix(s, "pgtypes.Array["); ok {
+		return ir.SliceOf(GoTypeFromString(inner[:len(inner)-1]))
+	}
+	if elem, ok := strings.CutPrefix(s, "[]"); ok {
+		if elem == "byte" {
 			return ir.GoTypeByteSlice
-		case "string":
-			return ir.GoTypeStringArr
-		case "int32":
-			return ir.GoTypeInt32Arr
-		case "int64":
-			return ir.GoTypeInt64Arr
-		case "float64":
-			return ir.GoTypeFloat64Arr
-		case "bool":
-			return ir.GoTypeBoolArr
-		case "uuid.UUID":
-			return ir.GoTypeUUIDArr
 		}
+		return ir.SliceOf(GoTypeFromString(elem))
 	}
 	switch s {
+	case "pq.StringArray":
+		return ir.SliceOf(ir.GoTypeString)
+	case "pq.Int32Array":
+		return ir.SliceOf(ir.GoTypeInt32)
+	case "pq.Int64Array":
+		return ir.SliceOf(ir.GoTypeInt64)
+	case "pq.Float32Array":
+		return ir.SliceOf(ir.GoType{Name: "float32"})
+	case "pq.Float64Array":
+		return ir.SliceOf(ir.GoTypeFloat64)
+	case "pq.BoolArray":
+		return ir.SliceOf(ir.GoTypeBool)
+	case "pq.ByteaArray":
+		return ir.SliceOf(ir.GoTypeByteSlice)
+	case "decimal.Decimal":
+		return ir.GoType{Name: "decimal.Decimal", Package: "github.com/shopspring/decimal"}
 	case "string":
 		return ir.GoTypeString
 	case "int32":
@@ -321,7 +227,6 @@ func GoTypeFromString(s string) ir.GoType {
 	}
 }
 
-// ExtractINValues parses enum values from a CHECK expression.
 func ExtractINValues(expr string) []string {
 	re := regexp.MustCompile(`'([^']+?)'`)
 	matches := re.FindAllStringSubmatch(expr, -1)
@@ -331,15 +236,14 @@ func ExtractINValues(expr string) []string {
 	var vals []string
 	for _, m := range matches {
 		v := m[1]
-		if idx := strings.Index(v, "::"); idx > 0 {
-			v = v[:idx]
+		if before, _, ok := strings.Cut(v, "::"); ok && before != "" {
+			v = before
 		}
 		vals = append(vals, v)
 	}
 	return vals
 }
 
-// DriverFromString maps a config driver string to ir.Driver.
 func DriverFromString(driver string) ir.Driver {
 	switch driver {
 	case "mysql":

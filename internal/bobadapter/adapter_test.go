@@ -28,6 +28,16 @@ func TestGoTypeFromString(t *testing.T) {
 		{"null.Val[string]", "*string"},
 		{"null.Val[time.Time]", "*time.Time"},
 		{"omitnull.Val[uuid.UUID]", "*uuid.UUID"},
+		{"pq.StringArray", "[]string"},
+		{"pq.Int32Array", "[]int32"},
+		{"pq.Float32Array", "[]float32"},
+		{"pq.ByteaArray", "[][]byte"},
+		{"pgtypes.Array[string]", "[]string"},
+		{"pgtypes.Array[int32]", "[]int32"},
+		{"pgtypes.Array[uuid.UUID]", "[]uuid.UUID"},
+		{"pgtypes.Array[[]byte]", "[][]byte"},
+		{"pgtypes.Array[decimal.Decimal]", "[]decimal.Decimal"},
+		{"null.Val[pq.StringArray]", "*[]string"},
 		{"unknown_type", "string"},
 	}
 
@@ -118,7 +128,6 @@ func TestConvertDBInfo(t *testing.T) {
 }
 
 func TestConvertDBInfo_CompositePKIncluded(t *testing.T) {
-	// A composite PK table without matching junction pattern should be included.
 	info := &drivers.DBInfo[any, any, any]{
 		Tables: drivers.Tables[any, any]{
 			{
@@ -199,7 +208,6 @@ func TestConvertDBInfo_DetectsM2M(t *testing.T) {
 
 	schema := ConvertDBInfo(info, ir.DriverPostgres, nil)
 
-	// Junction table should NOT be in schema.Tables.
 	if len(schema.Tables) != 2 {
 		t.Fatalf("expected 2 tables, got %d", len(schema.Tables))
 	}
@@ -207,7 +215,6 @@ func TestConvertDBInfo_DetectsM2M(t *testing.T) {
 		t.Fatal("post_tags should not be in TableMap")
 	}
 
-	// Both sides should have ManyToMany populated.
 	posts := schema.TableMap["posts"]
 	if len(posts.ManyToMany) != 1 {
 		t.Fatalf("posts M2M = %d, want 1", len(posts.ManyToMany))
@@ -340,7 +347,6 @@ func TestConvertDBInfo_M2MSkippedWhenTargetExcluded(t *testing.T) {
 		},
 	}
 
-	// Exclude tags - M2M should not be detected.
 	exclude := map[string]bool{"tags": true}
 	schema := ConvertDBInfo(info, ir.DriverPostgres, exclude)
 

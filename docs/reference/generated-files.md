@@ -13,6 +13,7 @@ These are regenerated on each `kiln generate`. Each has an embedded checksum - i
 | `generated/handlers/<table>.go` | HTTP handlers for each CRUD operation |
 | `generated/router.go` | Route registration for all tables |
 | `docs/openapi.yaml` | OpenAPI 3.0 specification |
+| `generated/handlers/<table>_fake_test.go` | Fake store for the handler tests (only with `generate.tests: true`) |
 
 ### Models
 
@@ -20,8 +21,9 @@ Each table gets a models file with:
 
 - **Response struct** (`User`) - all visible columns with JSON tags
 - **CreateRequest struct** (`CreateUserRequest`) - writable columns with validation tags
-- **UpdateRequest struct** (`UpdateUserRequest`) - all fields as pointers (partial updates)
+- **UpdateRequest struct** (`UpdateUserRequest`) - all fields as pointers (partial updates). Nullable columns can also be cleared by sending an explicit JSON `null`; omitted fields are left alone
 - **ListResponse struct** (`ListUsersResponse`) - paginated response wrapper
+- **CursorResponse struct** (`ListUsersCursorResponse`) - response for `?cursor=` pagination (tables with a single string, UUID or integer primary key)
 - **LinkRequest struct** (`LinkTagToPostRequest`) - for M2M relationships (one per junction table)
 
 ### Store
@@ -29,10 +31,10 @@ Each table gets a models file with:
 Each table gets a store file with:
 
 - **Get** - fetch by primary key
-- **List** - paginated with filtering and sorting
-- **Create** - insert with request validation
-- **Update** - partial update by primary key
-- **Delete** - hard delete or soft delete (if `deleted_at` exists)
+- **List** - offset pagination with filtering and sorting, plus keyset (`cursor`) pagination for tables with a single string, UUID or integer key
+- **Create** - insert with request validation, returning the stored row in one statement
+- **Update** - partial update by primary key. Omitted fields are left alone; a nullable field sent as `null` is cleared. Postgres and SQLite update and return the row in one statement; MySQL looks the row up first, since it has no `UPDATE ... RETURNING`
+- **Delete** - hard delete or soft delete (if `deleted_at` exists), in one statement on every driver
 - **ListByParent** - one per foreign key relationship
 - **Link/Unlink/ListLinked** - for many-to-many relationships via junction tables
 
@@ -45,7 +47,7 @@ Each table gets a handler file with HTTP handlers that:
 - Parse request bodies and path parameters
 - Call store methods
 - Return JSON responses with correct status codes
-- Handle errors (404, 409 conflict, 422 FK violation, 500)
+- Handle errors (404, 409 conflict, 422 constraint violation, 500)
 
 ### Router
 
@@ -59,6 +61,7 @@ Generated once on first run. kiln never overwrites them. Edit freely.
 |------|---------------------------------------------------------------------------|
 | `generated/store/mappers/<table>.go` | Map bob model to response type. Add computed fields, hide sensitive data. |
 | `generated/handlers/helpers.go` | Error formatting, pagination parsing, request validation.                 |
+| `generated/handlers/<table>_test.go` | Starter handler tests (only with `generate.tests: true`).                |
 | `generated/auth/middleware.go` | Auth middleware skeleton (if auth enabled).                               |
 | `cmd/server/main.go` | Server entry point - wires stores, handlers, and router.                  |
 

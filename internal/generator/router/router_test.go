@@ -1,6 +1,7 @@
 package router
 
 import (
+	"net/http"
 	"testing"
 
 	"github.com/fisayoafolayan/kiln/internal/config"
@@ -8,7 +9,6 @@ import (
 	"github.com/fisayoafolayan/kiln/internal/ir"
 )
 
-// helper to build a Generator with the given schema and config overrides.
 func newTestGenerator(t *testing.T, schema *ir.Schema, cfg *config.Config) *Generator {
 	t.Helper()
 	if cfg.API.BasePath == "" {
@@ -110,7 +110,7 @@ func TestTemplateData_FKNestedRoutes(t *testing.T) {
 	}
 
 	nested := postRoutes[5]
-	if nested.Method != "GET" {
+	if nested.Method != http.MethodGet {
 		t.Errorf("nested route method = %q, want GET", nested.Method)
 	}
 	if nested.Path != "/api/v1/users/{id}/posts" {
@@ -238,7 +238,7 @@ func TestTemplateData_DisableLinkUnlink(t *testing.T) {
 	}
 
 	last := postRoutes[5]
-	if last.Method != "GET" || last.Handler != "posts.ListLinkedTags" {
+	if last.Method != http.MethodGet || last.Handler != "posts.ListLinkedTags" {
 		t.Errorf("expected ListLinkedTags route, got %s %s", last.Method, last.Handler)
 	}
 }
@@ -277,7 +277,6 @@ func TestTemplateData_FKEndpointOverride(t *testing.T) {
 	gen := newTestGenerator(t, schema, cfg)
 	data := gen.templateData()
 
-	// Find the nested route on posts
 	postRoutes := data.Tables[1].Routes
 	nested := postRoutes[5]
 	if nested.Path != "/api/v1/people/{id}/posts" {

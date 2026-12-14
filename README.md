@@ -27,10 +27,10 @@ kiln generate
 ```
 
 ```
-GET    /api/v1/users           List (paginated, filterable, sortable)
+GET    /api/v1/users           List (paginated or cursor, filterable, sortable)
 POST   /api/v1/users           Create (validated)
 GET    /api/v1/users/{id}      Get
-PATCH  /api/v1/users/{id}      Update (partial)
+PATCH  /api/v1/users/{id}      Update (partial; send null to clear a nullable field)
 DELETE /api/v1/users/{id}      Delete
 ```
 
@@ -245,10 +245,10 @@ CREATE TABLE post_tags (
 
 Run `kiln generate` and you immediately get:
 
-- `GET /api/v1/users` - list users with pagination, filtering & sorting
+- `GET /api/v1/users` - list users with pagination (offset or cursor), filtering & sorting
 - `POST /api/v1/users` - create a user with validation
 - `GET /api/v1/users/{id}` - get a user by ID
-- `PATCH /api/v1/users/{id}` - update a user
+- `PATCH /api/v1/users/{id}` - update a user (omit a field to keep it, send `null` to clear it)
 - `DELETE /api/v1/users/{id}` - delete a user
 - `GET /api/v1/posts` - list posts (soft-deleted posts excluded automatically)
 - `GET /api/v1/users/{id}/posts` - list posts by user ← **generated from the FK**
@@ -397,7 +397,8 @@ correctly across Postgres, MySQL, and SQLite regardless of locale.
 
 ## Database Support
 
-kiln supports Postgres, MySQL/MariaDB, and SQLite out of the box.
+kiln supports Postgres, MySQL/MariaDB, and SQLite out of the box. Its test suite
+runs the generated API against Postgres 18, MySQL 8 and SQLite on every change.
 
 **Postgres**
 ```yaml
@@ -603,7 +604,7 @@ in sync.
 
 ### Testing generated code
 
-kiln doesn't generate tests - testing strategies are too project-specific. But the generated code is designed for testability:
+By default kiln doesn't generate tests - testing strategies are too project-specific. Set `generate.tests: true` to get a fake store and starter handler tests per table (see the [testing guide](https://kiln.fisayoafolayan.com/guides/testing/)). Either way, the generated code is designed for testability:
 
 **Handlers** depend on a store interface, not a concrete type. Mock the interface:
 
@@ -648,9 +649,10 @@ Your Database Schema
                                ./cmd/server/main.go   (runnable server - yours to edit)
 ```
 
-kiln uses [bob](https://github.com/stephenafamo/bob) (v0.42.0+) for schema
+kiln uses [bob](https://github.com/stephenafamo/bob) (v0.51.0) for schema
 introspection and as the query builder in generated store code. Bob is a
-runtime dependency of the generated code - your `go.mod` will include it.
+runtime dependency of the generated code - `kiln generate` adds it to your
+`go.mod` at the version kiln was built against.
 Bob runs in-process during generation - no external binary to install, no
 `bobgen.yaml` to manage. Just `kiln generate`.
 
@@ -671,7 +673,7 @@ names (e.g. `author_id → users`). This is how nested routes like
 - Junction tables (composite PK + exactly 2 FKs) generate M2M link/unlink endpoints instead of CRUD
 
 **Known limitations:**
-- Postgres array types (`text[]`) require bob v0.42.0+ for correct Go type mapping
+- Postgres arrays (`text[]`, `int[]`, ...) map to Go slices. Arrays of enums are not supported yet.
 - Custom Postgres types (ltree, ranges) are mapped to `string`
 
 **Advanced: bob plugin mode.** For teams already using bob's code generation
@@ -800,6 +802,7 @@ generate:                       # toggle individual layers for brownfield adopti
   handlers: true
   router: true
   openapi: true
+  tests: false                  # opt in: fake store + starter handler tests (off by default)
 
 openapi:
   enabled: true
@@ -855,6 +858,9 @@ GET /api/v1/users?sort=-created_at
 
 # Combine filters, sorting, and pagination
 GET /api/v1/users?role=admin&sort=-created_at&page=2&page_size=10
+
+# Keyset pagination for large tables (see Filtering & Sorting)
+GET /api/v1/users?cursor=&page_size=10
 ```
 
 Supported operators: `eq` (default), `neq`, `gt`, `gte`, `lt`, `lte`.
@@ -1057,16 +1063,17 @@ When adding a new feature:
 - [x] Filter and sort validation (400 on invalid values)
 - [x] `kiln doctor` diagnostic command
 - [x] Store accepts `bob.Executor` (enables transactions without generated code changes)
+- [x] Cursor-based pagination (`?cursor=`)
+- [x] `PATCH` can clear nullable columns with an explicit `null`
+- [x] Handler test scaffolding (`generate.tests: true`)
 
 **Next:**
-- [ ] Cursor-based pagination
 - [ ] Relationship loading (`?include=author`)
 
 **Later:**
 - [ ] Gin framework support
 - [ ] Transaction support in store
 - [ ] Batch create/update/delete endpoints
-- [ ] Test scaffolding (generated test helpers and fixtures)
 - [ ] Multi-tenancy / row-level scoping (`tenant_id` auto-injection)
 
 ---

@@ -6,6 +6,7 @@ From database schema to running API in under 5 minutes.
 
 - Go 1.26 or later
 - Docker (for running a local database)
+- Postgres 18, MySQL 8 or SQLite. These are the versions kiln's test suite runs against.
 - A Postgres, MySQL/MariaDB, or SQLite database
 
 ## Install
@@ -35,7 +36,7 @@ docker run --rm -d \
   -e POSTGRES_PASSWORD=app \
   -e POSTGRES_DB=app \
   -p 5432:5432 \
-  postgres:16
+  postgres:18
 ```
 
 Apply your schema:
@@ -83,7 +84,10 @@ kiln reads your database schema and generates:
 ✓ generated/router.go
 ✓ docs/openapi.yaml
 ✓ cmd/server/main.go
+✓ pinned github.com/stephenafamo/bob v0.51.0 in go.mod
 ```
+
+The last line means the generated code's bob dependency is set to the version kiln was built against. You don't need to pin bob yourself.
 
 ### 4. Run
 

@@ -31,7 +31,6 @@ func diffCmd() *cobra.Command {
 	}
 }
 
-// parseBobModels reads existing bob-generated files via AST parser.
 // Used by diff and --no-bob, where no database connection is needed.
 func parseBobModels(cfg *config.Config) (*ir.Schema, error) {
 	p := bob.New(cfg.Bob.ModelsDir, bobadapter.DriverFromString(cfg.Database.Driver))

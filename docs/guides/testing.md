@@ -1,6 +1,22 @@
 # Testing Generated Code
 
-kiln doesn't generate tests - testing strategies are too project-specific. But the generated code is designed to be easy to test.
+By default kiln doesn't generate tests - testing strategies are too project-specific - but the generated code is designed to be easy to test, and you can opt in to a starting point (see below).
+
+## Generated test scaffolding
+
+Opt in with `generate.tests: true` in `kiln.yaml` and `kiln generate` also writes,
+for each table, into the handlers package:
+
+- `<table>_fake_test.go` - a `fake<Table>Store` with one func field per store
+  method (`GetFunc`, `CreateFunc`, ...). Regenerated with the store interface
+  it implements, so it never goes stale. Calling a method you haven't stubbed
+  returns an error instead of panicking.
+- `<table>_test.go` - starter tests built on the fake (not found, validation,
+  create, delete, bad sort field, malformed id). Written once; yours to extend.
+
+```bash
+go test ./generated/handlers/...
+```
 
 ## Testing Handlers
 

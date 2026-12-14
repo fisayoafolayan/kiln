@@ -8,6 +8,7 @@ import (
 
 	"github.com/fisayoafolayan/kiln/internal/config"
 	"github.com/fisayoafolayan/kiln/internal/generator/genopt"
+	"github.com/fisayoafolayan/kiln/internal/gomod"
 	"github.com/spf13/cobra"
 )
 
@@ -20,7 +21,6 @@ func doctorCmd() *cobra.Command {
 			var warnings, errors int
 			var pluginMode bool
 
-			// ── Config ──────────────────────────────────────────────
 			fmt.Println("\n  Config")
 			cfg, err := config.Load(cfgFile)
 			if err != nil {
@@ -28,7 +28,6 @@ func doctorCmd() *cobra.Command {
 				cfg, err = config.LoadForPlugin(cfgFile)
 				if err != nil {
 					fmt.Printf("    ✗ %v\n", err)
-					// Can't continue without config.
 					fmt.Printf("\n  1 error\n\n")
 					return nil
 				}
@@ -41,9 +40,8 @@ func doctorCmd() *cobra.Command {
 			fmt.Printf("    ✓ driver: %s\n", cfg.Database.Driver)
 			fmt.Printf("    ✓ output: %s\n", cfg.Output.Dir)
 
-			// ── Project ─────────────────────────────────────────────
 			fmt.Println("\n  Project")
-			modPath := resolveModulePath()
+			modPath := gomod.ModulePath("go.mod")
 			if modPath == "" {
 				fmt.Println("    ✗ go.mod not found or missing module path")
 				errors++
@@ -51,7 +49,6 @@ func doctorCmd() *cobra.Command {
 				fmt.Printf("    ✓ go.mod found (module: %s)\n", modPath)
 			}
 
-			// ── Schema ──────────────────────────────────────────────
 			fmt.Println("\n  Schema")
 			schema, err := parseBobModels(cfg)
 			if err != nil {
@@ -67,7 +64,6 @@ func doctorCmd() *cobra.Command {
 			}
 			fmt.Printf("    ✓ %d tables found (%s)\n", len(schema.Tables), strings.Join(tableNames, ", "))
 
-			// Report M2M relationships.
 			m2mCount := 0
 			for _, t := range schema.Tables {
 				for _, m2m := range t.ManyToMany {
@@ -82,7 +78,6 @@ func doctorCmd() *cobra.Command {
 				fmt.Println("    - no junction tables detected")
 			}
 
-			// Report tables with no PK.
 			noPK := 0
 			for _, t := range schema.Tables {
 				if !t.HasPK() {
@@ -96,7 +91,6 @@ func doctorCmd() *cobra.Command {
 				}
 			}
 
-			// ── Generated Files ─────────────────────────────────────
 			fmt.Println("\n  Generated Files")
 			schemaTableSet := make(map[string]bool, len(schema.Tables))
 			for _, t := range schema.Tables {
@@ -127,7 +121,6 @@ func doctorCmd() *cobra.Command {
 				}
 			}
 
-			// ── Overrides ───────────────────────────────────────────
 			if len(cfg.Overrides) > 0 {
 				fmt.Println("\n  Overrides")
 				for name, override := range cfg.Overrides {
@@ -151,26 +144,8 @@ func doctorCmd() *cobra.Command {
 	}
 }
 
-// resolveModulePath reads the module path from go.mod.
-func resolveModulePath() string {
-	data, err := os.ReadFile("go.mod")
-	if err != nil {
-		return ""
-	}
-	for _, line := range strings.SplitN(string(data), "\n", 10) {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "module ") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "module "))
-		}
-	}
-	return ""
-}
-
-// scanGeneratedFiles returns all .go files in the output directory
-// that have a kiln checksum header (auto-generated files).
 func scanGeneratedFiles(outDir string) []string {
 	var files []string
-	// Scan models, store, handlers dirs + router.go at root.
 	dirs := []string{
 		filepath.Join(outDir, "models"),
 		filepath.Join(outDir, "store"),
@@ -190,7 +165,6 @@ func scanGeneratedFiles(outDir string) []string {
 			files = append(files, path)
 		}
 	}
-	// Check router.go at output root.
 	routerPath := filepath.Join(outDir, "router.go")
 	if _, err := os.Stat(routerPath); err == nil {
 		files = append(files, routerPath)
@@ -198,7 +172,6 @@ func scanGeneratedFiles(outDir string) []string {
 	return files
 }
 
-// relPath returns the path relative to cwd, or the original path on error.
 func relPath(path string) string {
 	if rel, err := filepath.Rel(".", path); err == nil {
 		return rel
@@ -206,7 +179,6 @@ func relPath(path string) string {
 	return path
 }
 
-// describeOverride returns a human-readable summary of a table override.
 func describeOverride(o config.TableOverride) []string {
 	var parts []string
 	if o.Endpoint != "" {

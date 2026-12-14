@@ -1,5 +1,3 @@
-// Package bob implements the kiln parser by reading bob's generated
-// models directory and converting them into kiln's IR.
 package bob
 
 import (
@@ -17,24 +15,20 @@ import (
 	"github.com/gobuffalo/flect"
 )
 
-// minBobVersion is the minimum bob generator version kiln is tested against.
-// The parser relies on the R struct and db tag format introduced in this version.
+// Minimum bob generator version; the parser relies on the R struct and db tag format it introduced.
 var minBobVersion = [3]int{0, 42, 0}
 
-// Parser reads bob's generated models directory and produces an ir.Schema.
 type Parser struct {
 	ModelsDir  string
 	Driver     ir.Driver
-	Exclude    []string // table names to skip
+	Exclude    []string
 	excludeSet map[string]bool
 }
 
-// New returns a Parser configured for the given models directory and driver.
 func New(modelsDir string, driver ir.Driver) *Parser {
 	return &Parser{ModelsDir: modelsDir, Driver: driver}
 }
 
-// Parse reads bob's generated models and returns a fully resolved ir.Schema.
 func (p *Parser) Parse() (*ir.Schema, error) {
 	files, err := filepath.Glob(filepath.Join(p.ModelsDir, "*.bob.go"))
 	if err != nil {
@@ -48,13 +42,11 @@ func (p *Parser) Parse() (*ir.Schema, error) {
 		)
 	}
 
-	// Build exclude set for O(1) lookups.
 	p.excludeSet = make(map[string]bool, len(p.Exclude))
 	for _, e := range p.Exclude {
 		p.excludeSet[e] = true
 	}
 
-	// Check bob version from the first model file's header comment.
 	if err := p.checkBobVersion(files[0]); err != nil {
 		return nil, err
 	}
@@ -77,7 +69,6 @@ func (p *Parser) Parse() (*ir.Schema, error) {
 		if t == nil {
 			continue
 		}
-		// Skip explicitly excluded tables
 		if p.isExcluded(t.Name) {
 			continue
 		}
@@ -94,20 +85,18 @@ func (p *Parser) Parse() (*ir.Schema, error) {
 		return nil, fmt.Errorf("resolving relationships: %w", err)
 	}
 
-	// Detect M2M relationships from junction table candidates.
 	p.resolveM2M(schema, junctionCandidates)
 
-	// Extract enum values from CHECK constraints in dbinfo files.
+	// Composite-PK junctions have PKs, so they were loaded as regular tables; classify them like bobadapter does.
+	schema.ClassifyJunctions()
+
 	p.extractMetadataFromDBInfo(schema)
 
 	return schema, nil
 }
 
-// resolveM2M detects many-to-many relationships from junction table candidates.
-// A candidate qualifies if it has exactly 2 FK-like columns (via R struct hints
-// or _id convention) that both point to tables in the schema.
+// A candidate qualifies if exactly 2 FK-like columns (R struct hints or _id convention) point to tables in the schema.
 func (p *Parser) resolveM2M(schema *ir.Schema, candidates []*ir.Table) {
-	// Build model→table lookup for R struct hint resolution.
 	modelToTable := make(map[string]*ir.Table, len(schema.Tables))
 	for _, t := range schema.Tables {
 		modelName := flect.Pascalize(flect.Singularize(t.Name))
@@ -121,14 +110,12 @@ func (p *Parser) resolveM2M(schema *ir.Schema, candidates []*ir.Table) {
 		}
 		var refs []fkRef
 
-		// Strategy 1: Use R struct hints.
 		if len(jt.Meta) > 0 {
 			for _, hint := range jt.Meta {
 				target, ok := modelToTable[hint.TargetModel]
 				if !ok {
 					continue
 				}
-				// Find the FK column: try hint field name as snake_case + "_id".
 				colName := toSnakeCase(hint.FieldName) + "_id"
 				if _, ok := jt.ColumnMap[colName]; ok {
 					refs = append(refs, fkRef{colName: colName, target: target})
@@ -136,13 +123,12 @@ func (p *Parser) resolveM2M(schema *ir.Schema, candidates []*ir.Table) {
 			}
 		}
 
-		// Strategy 2: Fallback to _id column convention.
 		if len(refs) == 0 {
 			for _, c := range jt.Columns {
-				if !strings.HasSuffix(c.Name, "_id") {
+				stem, ok := strings.CutSuffix(c.Name, "_id")
+				if !ok {
 					continue
 				}
-				stem := strings.TrimSuffix(c.Name, "_id")
 				tableName := flect.Pluralize(stem)
 				if target, ok := schema.TableMap[tableName]; ok {
 					refs = append(refs, fkRef{colName: c.Name, target: target})
@@ -150,12 +136,10 @@ func (p *Parser) resolveM2M(schema *ir.Schema, candidates []*ir.Table) {
 			}
 		}
 
-		// Must have exactly 2 FK references to qualify as M2M.
 		if len(refs) != 2 {
 			continue
 		}
 
-		// Collect extra columns (non-FK columns).
 		fkCols := map[string]bool{refs[0].colName: true, refs[1].colName: true}
 		var extraCols []*ir.Column
 		for _, c := range jt.Columns {
@@ -164,7 +148,6 @@ func (p *Parser) resolveM2M(schema *ir.Schema, candidates []*ir.Table) {
 			}
 		}
 
-		// Wire up M2M on both sides.
 		refs[0].target.ManyToMany = append(refs[0].target.ManyToMany, &ir.ManyToMany{
 			JunctionTable:     jt.Name,
 			JunctionSourceCol: refs[0].colName,
@@ -182,8 +165,7 @@ func (p *Parser) resolveM2M(schema *ir.Schema, candidates []*ir.Table) {
 	}
 }
 
-// parseModelFile parses a single bob-generated .bob.go file and returns
-// an *ir.Table. Returns nil, nil if the file doesn't represent a table.
+// Returns nil, nil if the file does not represent a table.
 func (p *Parser) parseModelFile(path string) (*ir.Table, error) {
 	src, err := os.ReadFile(path)
 	if err != nil {
@@ -196,7 +178,6 @@ func (p *Parser) parseModelFile(path string) (*ir.Table, error) {
 		return nil, fmt.Errorf("parsing %q: %w", path, err)
 	}
 
-	// Find the primary model struct - exported, not ending in Slice/Setter/Query/R
 	var modelStruct *ast.StructType
 	var modelName string
 
@@ -234,7 +215,7 @@ func (p *Parser) parseModelFile(path string) (*ir.Table, error) {
 
 	for i, field := range modelStruct.Fields.List {
 		if len(field.Names) == 0 {
-			continue // embedded field (e.g. R userR) - skip
+			continue
 		}
 
 		name := field.Names[0].Name
@@ -242,19 +223,16 @@ func (p *Parser) parseModelFile(path string) (*ir.Table, error) {
 			continue
 		}
 
-		// Skip the R (relations) field
 		if name == "R" {
 			continue
 		}
 
-		// Read column name and pk from the db struct tag
-		// e.g. `db:"id,pk"` or `db:"email"`
 		colName, isPK := parseDBTag(field.Tag)
 		if colName == "" {
-			colName = toSnakeCase(name) // fallback
+			colName = toSnakeCase(name)
 		}
 		if colName == "-" {
-			continue // explicitly excluded
+			continue
 		}
 
 		col := &ir.Column{
@@ -277,57 +255,39 @@ func (p *Parser) parseModelFile(path string) (*ir.Table, error) {
 		return nil, nil
 	}
 
-	// Parse the R struct to extract relationship hints.
-	// e.g. type commentR struct { Post *Post; User *User }
-	// tells us comments belongs-to posts (via post_id) and users (via user_id).
 	table.Meta = parseRelationHints(f, modelName)
 
 	return table, nil
 }
 
-// resolveRelationships wires up ForeignKey relationships between tables.
-//
-// Primary strategy: use bob's R struct hints (parsed from the model file).
-// Each belongs-to field in the R struct (e.g. `Author *User`) tells us:
-//   - The FK column name: snake_case(FieldName) + "_id" (e.g. "author_id")
-//   - The target table: pluralize(snake_case(TargetModel)) (e.g. "users")
-//
-// Fallback: if no R struct hints are available (e.g. hand-written models),
-// fall back to the _id column naming convention.
+// resolveRelationships uses bob's R struct hints when present and falls back to the
+// _id column convention for hand-written models.
 func (p *Parser) resolveRelationships(schema *ir.Schema) error {
-	// Build a lookup from model name → table for R struct resolution.
 	modelToTable := make(map[string]*ir.Table, len(schema.Tables))
 	for _, t := range schema.Tables {
-		// Reverse toTableName: "users" came from model "User".
-		// We singularize and PascalCase the table name.
+		// Reverse of toTableName: "users" -> "User".
 		model := flect.Pascalize(flect.Singularize(t.Name))
 		modelToTable[model] = t
 	}
 
 	for _, t := range schema.Tables {
 		if len(t.Meta) > 0 {
-			// Use R struct hints - accurate FK resolution.
 			p.resolveFromHints(t, modelToTable)
 		} else {
-			// Fallback: _id column heuristic.
 			p.resolveFromColumns(schema, t)
 		}
 	}
 	return nil
 }
 
-// resolveFromHints uses the R struct belongs-to fields to wire up FKs.
 func (p *Parser) resolveFromHints(t *ir.Table, modelToTable map[string]*ir.Table) {
 	for _, hint := range t.Meta {
-		// FK column: snake_case(FieldName) + "_id"
-		// e.g. "Author" → "author_id", "Post" → "post_id"
 		fkColName := toSnakeCase(hint.FieldName) + "_id"
 		fkCol, ok := t.ColumnMap[fkColName]
 		if !ok {
 			continue
 		}
 
-		// Target table: look up by model name.
 		targetTable, ok := modelToTable[hint.TargetModel]
 		if !ok || !targetTable.HasPK() {
 			continue
@@ -344,13 +304,13 @@ func (p *Parser) resolveFromHints(t *ir.Table, modelToTable map[string]*ir.Table
 	}
 }
 
-// resolveFromColumns is the fallback heuristic: columns ending in _id.
 func (p *Parser) resolveFromColumns(schema *ir.Schema, t *ir.Table) {
 	for _, c := range t.Columns {
-		if !strings.HasSuffix(c.Name, "_id") {
+		stem, ok := strings.CutSuffix(c.Name, "_id")
+		if !ok {
 			continue
 		}
-		targetName := flect.Pluralize(strings.TrimSuffix(c.Name, "_id"))
+		targetName := flect.Pluralize(stem)
 		targetTable, ok := schema.TableMap[targetName]
 		if !ok || !targetTable.HasPK() {
 			continue
@@ -366,14 +326,8 @@ func (p *Parser) resolveFromColumns(schema *ir.Schema, t *ir.Table) {
 	}
 }
 
-// parseRelationHints finds the R struct (e.g. `commentR`) in the AST
-// and extracts belongs-to relationships from pointer fields.
-//
-// Bob generates: type commentR struct { Post *Post; User *User }
-// Pointer fields (*Post) are belongs-to; slice fields (PostSlice) are has-many.
-// We only care about belongs-to - has-many is the inverse, derived later.
+// Only pointer fields in the R struct are used (belongs-to); has-many is the inverse.
 func parseRelationHints(f *ast.File, modelName string) []ir.RelationHint {
-	// The R struct is named lowercase(modelName) + "R", e.g. "commentR".
 	rStructName := strings.ToLower(modelName[:1]) + modelName[1:] + "R"
 
 	var hints []ir.RelationHint
@@ -390,12 +344,10 @@ func parseRelationHints(f *ast.File, modelName string) []ir.RelationHint {
 			if len(field.Names) == 0 {
 				continue
 			}
-			// Only pointer fields are belongs-to relationships.
 			star, ok := field.Type.(*ast.StarExpr)
 			if !ok {
 				continue
 			}
-			// Extract the target model name from *ModelName.
 			ident, ok := star.X.(*ast.Ident)
 			if !ok {
 				continue
@@ -410,8 +362,7 @@ func parseRelationHints(f *ast.File, modelName string) []ir.RelationHint {
 	return hints
 }
 
-// resolveGoType converts an ast.Expr from bob's generated model into
-// a kiln ir.GoType. Handles bob v0.42.0 null.Val[T] generic nullable types.
+// Handles bob v0.42.0 null.Val[T] generic nullable types.
 func (p *Parser) resolveGoType(expr ast.Expr) ir.GoType {
 	switch t := expr.(type) {
 
@@ -423,7 +374,6 @@ func (p *Parser) resolveGoType(expr ast.Expr) ir.GoType {
 		return ir.NullableOf(inner)
 
 	case *ast.SelectorExpr:
-		// e.g. time.Time, uuid.UUID, pgtypes.JSONB
 		pkg := ""
 		if id, ok := t.X.(*ast.Ident); ok {
 			pkg = id.Name
@@ -431,16 +381,12 @@ func (p *Parser) resolveGoType(expr ast.Expr) ir.GoType {
 		return selectorToGoType(pkg, t.Sel.Name)
 
 	case *ast.IndexExpr:
-		// Generic types: null.Val[string], omit.Val[string], omitnull.Val[string]
-		// These are bob's nullable wrapper types - extract the inner type
-		// and mark it as nullable.
 		if sel, ok := t.X.(*ast.SelectorExpr); ok {
 			pkg := ""
 			if id, ok := sel.X.(*ast.Ident); ok {
 				pkg = id.Name
 			}
-			// null.Val[T] and omitnull.Val[T] → nullable
-			// omit.Val[T] → not nullable (field is optional on input but not null in DB)
+			// omit.Val[T] is optional on input but NOT NULL in the DB, so it is not nullable.
 			inner := p.resolveGoType(t.Index)
 			if pkg == "null" || pkg == "omitnull" {
 				return ir.NullableOf(inner)
@@ -470,32 +416,24 @@ func (p *Parser) resolveGoType(expr ast.Expr) ir.GoType {
 		}
 	}
 
-	return ir.GoTypeString // fallback
+	return ir.GoTypeString
 }
 
-// parseDBTag reads the `db` struct tag and returns the column name and
-// whether the field is a primary key.
-// e.g. `db:"id,pk"` → ("id", true)
-//
-//	`db:"email"`  → ("email", false)
-//	`db:"-"`      → ("-", false)
+// Parses `db:"name[,pk]"`; a `db:"-"` tag yields "-" and is skipped by the caller.
 func parseDBTag(tag *ast.BasicLit) (colName string, isPK bool) {
 	if tag == nil {
 		return "", false
 	}
 	raw := strings.Trim(tag.Value, "`")
-	// Extract the db:"..." value
 	const prefix = `db:"`
-	idx := strings.Index(raw, prefix)
-	if idx == -1 {
+	_, rest, found := strings.Cut(raw, prefix)
+	if !found {
 		return "", false
 	}
-	rest := raw[idx+len(prefix):]
-	end := strings.Index(rest, `"`)
-	if end == -1 {
+	val, _, found := strings.Cut(rest, `"`)
+	if !found {
 		return "", false
 	}
-	val := rest[:end]
 	parts := strings.Split(val, ",")
 	colName = parts[0]
 	for _, p := range parts[1:] {
@@ -506,13 +444,10 @@ func parseDBTag(tag *ast.BasicLit) (colName string, isPK bool) {
 	return colName, isPK
 }
 
-// isNullableType returns true if the type is a bob nullable wrapper.
 func isNullableType(expr ast.Expr) bool {
-	// *T → nullable
 	if _, ok := expr.(*ast.StarExpr); ok {
 		return true
 	}
-	// null.Val[T] or omitnull.Val[T] → nullable
 	if idx, ok := expr.(*ast.IndexExpr); ok {
 		if sel, ok := idx.X.(*ast.SelectorExpr); ok {
 			if id, ok := sel.X.(*ast.Ident); ok {
@@ -523,32 +458,24 @@ func isNullableType(expr ast.Expr) bool {
 	return false
 }
 
-// checkBobVersion reads the first line of a bob-generated file and verifies
-// the generator version meets the minimum requirement.
-// Header format: "// Code generated by BobGen psql v0.42.0. DO NOT EDIT."
+// Reads the version from bob's header, e.g. "// Code generated by BobGen psql v0.42.0. DO NOT EDIT."
+// The check is best-effort: unreadable or unparseable headers pass.
 func (p *Parser) checkBobVersion(path string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil // version check is best-effort
+		return nil
 	}
 	firstLine, _, _ := strings.Cut(string(data), "\n")
 
-	// Extract version: find "vX.Y.Z" in the header.
-	idx := strings.Index(firstLine, " v")
-	if idx == -1 {
-		return nil // can't determine version, skip check
+	_, verStr, found := strings.Cut(firstLine, " v")
+	if !found {
+		return nil
 	}
-	verStr := firstLine[idx+2:]
-	if dot := strings.IndexByte(verStr, '.'); dot != -1 {
-		// Trim anything after the version (e.g. ". DO NOT EDIT.")
-		if end := strings.Index(verStr, ". "); end != -1 {
-			verStr = verStr[:end]
-		}
-	}
+	verStr, _, _ = strings.Cut(verStr, ". ")
 
 	ver, ok := parseSemver(verStr)
 	if !ok {
-		return nil // unparseable, skip
+		return nil
 	}
 
 	if compareSemver(ver, minBobVersion) < 0 {
@@ -562,7 +489,6 @@ func (p *Parser) checkBobVersion(path string) error {
 	return nil
 }
 
-// parseSemver parses "X.Y.Z" into [3]int. Returns false if unparseable.
 func parseSemver(s string) ([3]int, bool) {
 	parts := strings.SplitN(s, ".", 3)
 	if len(parts) != 3 {
@@ -579,9 +505,8 @@ func parseSemver(s string) ([3]int, bool) {
 	return v, true
 }
 
-// compareSemver returns -1, 0, or 1.
 func compareSemver(a, b [3]int) int {
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if a[i] < b[i] {
 			return -1
 		}
@@ -611,27 +536,11 @@ func isBoilerplateFile(path string) bool {
 	return strings.HasSuffix(base, "_test.go")
 }
 
-// toTableName converts a PascalCase bob model name to snake_case plural table name.
-// "UserProfile" → "user_profiles", "Category" → "categories"
 func toTableName(modelName string) string {
 	return flect.Underscore(flect.Pluralize(modelName))
 }
 
-// ---------------------------------------------------------------------------
-// Enum auto-detection from dbinfo CHECK constraints
-// ---------------------------------------------------------------------------
-
-// checkEnumRe matches CHECK expressions like:
-//
-//	(role = ANY (ARRAY['member'::text, 'admin'::text]))         -- Postgres
-//	((role)::text = ANY ((ARRAY[...])::text[]))                 -- Postgres (cast variant)
-//	(`status` in ('draft','published','archived'))               -- MySQL
-//	(status IN ('draft', 'published', 'archived'))               -- generic
-var checkEnumRe = regexp.MustCompile(`(?i)IN\s*\(\s*(?:ARRAY\[)?\s*'([^']+)'`)
-
-// extractINValues parses enum values from a CHECK expression containing an IN clause.
 func extractINValues(expr string) []string {
-	// Match all single-quoted values in the expression.
 	re := regexp.MustCompile(`'([^']+?)'`)
 	matches := re.FindAllStringSubmatch(expr, -1)
 	if len(matches) == 0 {
@@ -641,36 +550,28 @@ func extractINValues(expr string) []string {
 	for _, m := range matches {
 		v := m[1]
 		// Strip Postgres type casts like 'draft'::text
-		if idx := strings.Index(v, "::"); idx > 0 {
-			v = v[:idx]
+		if before, _, ok := strings.Cut(v, "::"); ok && before != "" {
+			v = before
 		}
 		vals = append(vals, v)
 	}
 	return vals
 }
 
-// varcharLenRe matches varchar(N) or char(N) to extract the length.
 var varcharLenRe = regexp.MustCompile(`(?i)(?:var)?char\((\d+)\)`)
 
-// extractMetadataFromDBInfo reads the dbinfo directory (sibling to ModelsDir)
-// and enriches schema columns with:
-//   - EnumValues from CHECK constraint expressions
-//   - MaxLength from varchar(N) / char(N) DB types
+// Reads the dbinfo directory sibling to ModelsDir; a missing dbinfo is a no-op.
 func (p *Parser) extractMetadataFromDBInfo(schema *ir.Schema) {
-	// dbinfo sits alongside the models directory.
 	dbinfoDir := filepath.Join(filepath.Dir(p.ModelsDir), "dbinfo")
 	files, err := filepath.Glob(filepath.Join(dbinfoDir, "*.bob.go"))
 	if err != nil || len(files) == 0 {
-		return // no dbinfo - nothing to do
+		return
 	}
 
-	// Extract enum values from CHECK constraints.
 	enumMap := p.parseDBInfoChecks(files)
 
-	// Extract column DB types for MaxLength.
 	colTypes := p.parseDBInfoColumnTypes(files)
 
-	// Apply to schema columns.
 	for _, t := range schema.Tables {
 		if colEnums, ok := enumMap[t.Name]; ok {
 			for _, c := range t.Columns {
@@ -679,25 +580,36 @@ func (p *Parser) extractMetadataFromDBInfo(schema *ir.Schema) {
 				}
 			}
 		}
-		if types, ok := colTypes[t.Name]; ok {
+		if cols, ok := colTypes[t.Name]; ok {
 			for _, c := range t.Columns {
-				if dbType, ok := types[c.Name]; ok && c.MaxLength == nil {
-					if m := varcharLenRe.FindStringSubmatch(dbType); m != nil {
+				col, ok := cols[c.Name]
+				if !ok {
+					continue
+				}
+				if c.MaxLength == nil {
+					if m := varcharLenRe.FindStringSubmatch(col.dbType); m != nil {
 						if n, err := strconv.Atoi(m[1]); err == nil {
 							c.MaxLength = &n
 						}
 					}
+				}
+				if col.def != "" {
+					c.HasDefault = true
+					c.DefaultValue = col.def
 				}
 			}
 		}
 	}
 }
 
-// parseDBInfoColumnTypes extracts column DB types from dbinfo files by
-// parsing the var Table literal (e.g. var Users = Table[...]{Columns: ...}).
-// Returns tableName → columnName → dbType.
-func (p *Parser) parseDBInfoColumnTypes(files []string) map[string]map[string]string {
-	result := make(map[string]map[string]string)
+type dbInfoColumn struct {
+	dbType string
+	def    string
+}
+
+// Returns tableName → columnName → column, read from dbinfo var Table literals.
+func (p *Parser) parseDBInfoColumnTypes(files []string) map[string]map[string]dbInfoColumn {
+	result := make(map[string]map[string]dbInfoColumn)
 	fset := token.NewFileSet()
 
 	for _, path := range files {
@@ -715,7 +627,6 @@ func (p *Parser) parseDBInfoColumnTypes(files []string) map[string]map[string]st
 			continue
 		}
 
-		// Find var declarations like: var Users = Table[...]{...}
 		for _, decl := range f.Decls {
 			genDecl, ok := decl.(*ast.GenDecl)
 			if !ok || genDecl.Tok != token.VAR {
@@ -738,7 +649,7 @@ func (p *Parser) parseDBInfoColumnTypes(files []string) map[string]map[string]st
 	return result
 }
 
-// extractColumnTypesFromTableLit extracts column Name→DBType from a Table
+// extractColumnTypesFromTableLit extracts column Name→dbInfoColumn from a Table
 // composite literal's Columns field. The structure is:
 //
 //	Table[...]{
@@ -746,13 +657,12 @@ func (p *Parser) parseDBInfoColumnTypes(files []string) map[string]map[string]st
 //	        Email: column{Name: "email", DBType: "varchar(255)", ...},
 //	    },
 //	}
-func extractColumnTypesFromTableLit(expr ast.Expr) map[string]string {
+func extractColumnTypesFromTableLit(expr ast.Expr) map[string]dbInfoColumn {
 	lit, ok := expr.(*ast.CompositeLit)
 	if !ok {
 		return nil
 	}
 
-	// Find the "Columns" field.
 	for _, elt := range lit.Elts {
 		kv, ok := elt.(*ast.KeyValueExpr)
 		if !ok {
@@ -762,13 +672,11 @@ func extractColumnTypesFromTableLit(expr ast.Expr) map[string]string {
 		if !ok || key.Name != "Columns" {
 			continue
 		}
-		// The value is a userColumns{...} composite literal.
 		colsLit, ok := kv.Value.(*ast.CompositeLit)
 		if !ok {
 			return nil
 		}
-		result := make(map[string]string)
-		// Each element is FieldName: column{Name: "...", DBType: "...", ...}
+		result := make(map[string]dbInfoColumn)
 		for _, colElt := range colsLit.Elts {
 			colKV, ok := colElt.(*ast.KeyValueExpr)
 			if !ok {
@@ -778,9 +686,9 @@ func extractColumnTypesFromTableLit(expr ast.Expr) map[string]string {
 			if !ok {
 				continue
 			}
-			name, dbType := extractColumnNameAndDBType(colLit)
-			if name != "" && dbType != "" {
-				result[name] = dbType
+			name, col := extractDBInfoColumn(colLit)
+			if name != "" && col.dbType != "" {
+				result[name] = col
 			}
 		}
 		return result
@@ -788,8 +696,7 @@ func extractColumnTypesFromTableLit(expr ast.Expr) map[string]string {
 	return nil
 }
 
-// extractColumnNameAndDBType reads Name and DBType from a column{...} literal.
-func extractColumnNameAndDBType(lit *ast.CompositeLit) (name, dbType string) {
+func extractDBInfoColumn(lit *ast.CompositeLit) (name string, col dbInfoColumn) {
 	for _, elt := range lit.Elts {
 		kv, ok := elt.(*ast.KeyValueExpr)
 		if !ok {
@@ -808,7 +715,9 @@ func extractColumnNameAndDBType(lit *ast.CompositeLit) (name, dbType string) {
 			case "Name":
 				name = val
 			case "DBType":
-				dbType = val
+				col.dbType = val
+			case "Default":
+				col.def = val
 			}
 		}
 	}
@@ -847,19 +756,16 @@ func (p *Parser) parseDBInfoChecks(files []string) map[string]map[string][]strin
 			continue
 		}
 
-		// Walk function declarations looking for AsSlice() on *Checks receivers.
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok || fn.Name.Name != "AsSlice" || fn.Recv == nil {
 				continue
 			}
-			// Get receiver type name, e.g. "userChecks".
 			recvType := receiverTypeName(fn)
-			if !strings.HasSuffix(recvType, "Checks") {
+			prefix, ok := strings.CutSuffix(recvType, "Checks")
+			if !ok {
 				continue
 			}
-			// "userChecks" → "user" → "users"
-			prefix := strings.TrimSuffix(recvType, "Checks")
 			tableName := flect.Pluralize(flect.Underscore(prefix))
 
 			checks := extractChecksFromFunc(fn, string(src))
@@ -889,7 +795,6 @@ type parsedCheck struct {
 	expr    string
 }
 
-// receiverTypeName returns the type name of a method receiver.
 func receiverTypeName(fn *ast.FuncDecl) string {
 	if fn.Recv == nil || len(fn.Recv.List) == 0 {
 		return ""
@@ -905,15 +810,11 @@ func receiverTypeName(fn *ast.FuncDecl) string {
 	return ""
 }
 
-// extractChecksFromFunc extracts check constraint data from an AsSlice()
-// function body by reading the source text of composite literals.
-// This is simpler and more robust than deep AST walking for nested structs.
 func extractChecksFromFunc(fn *ast.FuncDecl, src string) []parsedCheck {
 	if fn.Body == nil {
 		return nil
 	}
 
-	// Find return statement with a []check{...} composite literal.
 	for _, stmt := range fn.Body.List {
 		ret, ok := stmt.(*ast.ReturnStmt)
 		if !ok || len(ret.Results) == 0 {
@@ -923,7 +824,6 @@ func extractChecksFromFunc(fn *ast.FuncDecl, src string) []parsedCheck {
 		if !ok {
 			continue
 		}
-		// Each element in the slice is a check{...} struct literal.
 		var checks []parsedCheck
 		for _, elt := range lit.Elts {
 			chkLit, ok := elt.(*ast.CompositeLit)
@@ -940,7 +840,6 @@ func extractChecksFromFunc(fn *ast.FuncDecl, src string) []parsedCheck {
 	return nil
 }
 
-// parseCheckLit extracts columns and expression from a check{} composite literal.
 func parseCheckLit(lit *ast.CompositeLit, src string) parsedCheck {
 	var chk parsedCheck
 
@@ -956,7 +855,6 @@ func parseCheckLit(lit *ast.CompositeLit, src string) parsedCheck {
 
 		switch key.Name {
 		case "Expression":
-			// Extract the string value from source.
 			if bl, ok := kv.Value.(*ast.BasicLit); ok && bl.Kind == token.STRING {
 				val, err := strconv.Unquote(bl.Value)
 				if err == nil {
@@ -964,7 +862,6 @@ func parseCheckLit(lit *ast.CompositeLit, src string) parsedCheck {
 				}
 			}
 		case "Columns":
-			// Extract []string{"col1", "col2"} values.
 			if cl, ok := kv.Value.(*ast.CompositeLit); ok {
 				for _, e := range cl.Elts {
 					if bl, ok := e.(*ast.BasicLit); ok && bl.Kind == token.STRING {
@@ -978,11 +875,8 @@ func parseCheckLit(lit *ast.CompositeLit, src string) parsedCheck {
 		}
 	}
 
-	// The check struct embeds constraint which has Columns.
-	// Bob nests it: check{constraint: constraint{Columns: [...]}, Expression: "..."}
-	// We need to handle both flat and nested.
+	// Bob may nest Columns inside a constraint{} literal, so handle both forms.
 	if len(chk.columns) == 0 {
-		// Look for nested constraint{} literal.
 		for _, elt := range lit.Elts {
 			kv, ok := elt.(*ast.KeyValueExpr)
 			if !ok {

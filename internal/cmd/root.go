@@ -1,4 +1,3 @@
-// Package cmd defines the kiln CLI commands.
 package cmd
 
 import (
@@ -7,7 +6,6 @@ import (
 
 var cfgFile string
 
-// Root returns the root cobra command with all subcommands registered.
 func Root() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "kiln",
@@ -20,13 +18,11 @@ Supports Postgres, MySQL/MariaDB, and SQLite.`,
 		SilenceErrors: true,
 	}
 
-	// Global flags
 	root.PersistentFlags().StringVarP(
 		&cfgFile, "config", "c", "kiln.yaml",
 		"path to config file",
 	)
 
-	// Register subcommands
 	root.AddCommand(
 		initCmd(),
 		generateCmd(),

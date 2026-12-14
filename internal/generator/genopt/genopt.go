@@ -1,4 +1,3 @@
-// Package genopt defines the Options type shared across all generators.
 package genopt
 
 import (
@@ -21,33 +20,42 @@ const checksumPlaceholder = "__CHECKSUM__"
 var checksumRe = regexp.MustCompile(`kiln:checksum=([a-f0-9]{64})`)
 var tableTagRe = regexp.MustCompile(`kiln:table=(\S+)`)
 
-// Options holds resolved values shared across all generators.
 type Options struct {
 	ModulePath string
 	ImportPath string
-	Dialect    Dialect // database dialect - drives template choices
+	Dialect    Dialect
 	Config     *config.Config
 	Schema     *ir.Schema
 	Force      bool // overwrite user-modified files
 }
 
-// Dialect represents the database dialect for template generation.
-type Dialect struct {
-	// BobPkg is the bob dialect package e.g. "psql", "mysql", "sqlite"
-	BobPkg string
-	// BobImport is the full import path for bob's dialect sm package
-	// e.g. "github.com/stephenafamo/bob/dialect/psql/sm"
-	SMImport string
-	// DialectImport is the full import path for bob's dialect package
-	// e.g. "github.com/stephenafamo/bob/dialect/psql"
-	DialectImport string
-	// DriverImport is the Go database driver import path
-	DriverImport string
-	// DriverName is the name passed to sql.Open
-	DriverName string
+// CursorEnabled reports whether the list endpoint of t supports keyset (cursor)
+// pagination. It orders by the primary key and encodes the last row's key as
+// the cursor, so it needs a single, visible primary key of a type that
+// round-trips through a string.
+func CursorEnabled(t *ir.Table, o config.TableOverride) bool {
+	if o.IsOperationDisabled("list") || len(t.PrimaryKeys) != 1 {
+		return false
+	}
+	pk := t.PrimaryKeys[0]
+	if o.IsFieldHidden(pk.Name) {
+		return false
+	}
+	switch pk.GoType.Name {
+	case "string", "uuid.UUID", "int32", "int64":
+		return !pk.GoType.IsPtr
+	}
+	return false
 }
 
-// NewOptions builds an Options with dialect info derived from the config driver.
+type Dialect struct {
+	BobPkg        string
+	SMImport      string
+	DialectImport string
+	DriverImport  string
+	DriverName    string
+}
+
 func NewOptions(modulePath string, cfg *config.Config, schema *ir.Schema) Options {
 	outDir := strings.TrimPrefix(cfg.Output.Dir, "./")
 	importPath := modulePath + "/" + outDir
@@ -61,7 +69,6 @@ func NewOptions(modulePath string, cfg *config.Config, schema *ir.Schema) Option
 	}
 }
 
-// computeChecksum returns the SHA-256 hex digest of content.
 func computeChecksum(content []byte) string {
 	h := sha256.Sum256(content)
 	return hex.EncodeToString(h[:])
@@ -69,15 +76,13 @@ func computeChecksum(content []byte) string {
 
 // embedChecksum computes a SHA-256 over content (which must contain the
 // literal __CHECKSUM__ placeholder), then replaces the placeholder with
-// the hex digest.
+// the hex digest. Hashing the placeholder form is what lets the stored
+// checksum be verified by substituting it back out again.
 func embedChecksum(content []byte) []byte {
 	sum := computeChecksum(content)
 	return bytes.Replace(content, []byte(checksumPlaceholder), []byte(sum), 1)
 }
 
-// FileIsUserModified reports whether the file at path has been edited
-// since kiln last generated it. It returns false (not modified) when
-// the file does not exist or has no embedded checksum.
 func FileIsUserModified(path string) (bool, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -94,16 +99,11 @@ func FileIsUserModified(path string) (bool, error) {
 	}
 
 	storedSum := string(m[1])
-	// Replace the stored checksum back with the placeholder and re-hash.
 	withPlaceholder := checksumRe.ReplaceAll(data, []byte("kiln:checksum="+checksumPlaceholder))
 	actual := computeChecksum(withPlaceholder)
 	return storedSum != actual, nil
 }
 
-// ExecuteAndWrite executes a Go template, formats the output with gofmt,
-// embeds a content checksum, and writes the result to path.
-// If the file was previously generated and the user has modified it,
-// the write is skipped (returns skipped=true) unless force is true.
 func ExecuteAndWrite(tmpl *template.Template, data any, path string, force bool) (skipped bool, err error) {
 	var buf bytes.Buffer
 	if err := tmpl.Execute(&buf, data); err != nil {
@@ -135,8 +135,8 @@ func ExecuteAndWrite(tmpl *template.Template, data any, path string, force bool)
 	return false, nil
 }
 
-// WriteRawWithChecksum embeds a checksum and writes raw (non-Go) content
-// to path, with the same user-modification guard as ExecuteAndWrite.
+// WriteRawWithChecksum is ExecuteAndWrite for non-Go content (no gofmt),
+// with the same user-modification guard.
 func WriteRawWithChecksum(content []byte, path string, force bool) (skipped bool, err error) {
 	if !force {
 		modified, err := FileIsUserModified(path)
@@ -156,7 +156,6 @@ func WriteRawWithChecksum(content []byte, path string, force bool) (skipped bool
 	return false, nil
 }
 
-// dialectFor returns the Dialect for the given driver string.
 func dialectFor(driver string) Dialect {
 	switch driver {
 	case "mysql":
@@ -186,14 +185,11 @@ func dialectFor(driver string) Dialect {
 	}
 }
 
-// ExtractTableName reads the kiln:table=<name> tag from a generated file's
-// header comment. Returns empty string if the file has no table tag.
 func ExtractTableName(path string) string {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return ""
 	}
-	// Only check the first few lines (header comments).
 	lines := strings.SplitN(string(data), "\n", 5)
 	for _, line := range lines {
 		if m := tableTagRe.FindStringSubmatch(line); m != nil {

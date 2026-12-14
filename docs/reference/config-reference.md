@@ -40,7 +40,7 @@ Complete reference for all configuration options.
 
 ## `generate`
 
-Toggle individual layers on/off. All default to `true`.
+Toggle individual layers on/off. All default to `true` except `tests`.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -49,6 +49,7 @@ Toggle individual layers on/off. All default to `true`.
 | `handlers` | bool | `true` | HTTP handlers |
 | `router` | bool | `true` | Route registration |
 | `openapi` | bool | `true` | OpenAPI 3.0 specification |
+| `tests` | bool | `false` | Handler test scaffolding: a fake store and starter tests per table |
 
 ## `openapi`
 

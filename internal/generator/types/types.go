@@ -1,7 +1,7 @@
-// Package types generates request/response model structs for each table.
 package types
 
 import (
+	_ "embed"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,13 +12,11 @@ import (
 	"github.com/fisayoafolayan/kiln/internal/ir"
 )
 
-// Generator writes generated/models/<table>.go for each table.
 type Generator struct {
 	opts genopt.Options
 	tmpl *template.Template
 }
 
-// New returns a Generator ready to run.
 func New(opts genopt.Options) (*Generator, error) {
 	tmpl, err := template.New("types").Funcs(funcMap()).Parse(typesTemplate)
 	if err != nil {
@@ -27,7 +25,6 @@ func New(opts genopt.Options) (*Generator, error) {
 	return &Generator{opts: opts, tmpl: tmpl}, nil
 }
 
-// Run generates a types file for every table in the schema.
 func (g *Generator) Run() ([]string, error) {
 	outDir := filepath.Join(g.opts.Config.Output.Dir, "models")
 	if err := os.MkdirAll(outDir, 0755); err != nil {
@@ -51,7 +48,6 @@ func (g *Generator) Run() ([]string, error) {
 	return written, nil
 }
 
-// Diff returns the list of files that would be written without writing them.
 func (g *Generator) Diff() []string {
 	outDir := filepath.Join(g.opts.Config.Output.Dir, "models")
 	var files []string
@@ -67,11 +63,14 @@ func (g *Generator) Diff() []string {
 func (g *Generator) writeTable(t *ir.Table, outDir string) (string, error) {
 	override := g.opts.Config.OverrideFor(t.Name)
 
+	nullable := nullableUpdateCols(t, override)
 	data := templateData{
-		Package:  g.opts.Config.Output.Package,
-		Table:    t,
-		Override: override,
-		Imports:  resolveImports(t, override),
+		Package:            g.opts.Config.Output.Package,
+		Table:              t,
+		Override:           override,
+		Imports:            resolveImports(t, override, len(nullable) > 0),
+		NullableUpdateCols: nullable,
+		CursorEnabled:      genopt.CursorEnabled(t, override),
 	}
 
 	path := filepath.Join(outDir, t.Name+".go")
@@ -85,16 +84,30 @@ func (g *Generator) writeTable(t *ir.Table, outDir string) (string, error) {
 	return path, nil
 }
 
-// templateData is the data passed to the types template.
 type templateData struct {
 	Package  string
 	Table    *ir.Table
 	Override config.TableOverride
 	Imports  []string
+	// A *T field can't tell omitted from null, so PATCH records explicit nulls via these columns.
+	NullableUpdateCols []*ir.Column
+	CursorEnabled      bool
 }
 
-// resolveImports returns the import paths needed for this table's types file.
-func resolveImports(t *ir.Table, override config.TableOverride) []string {
+func nullableUpdateCols(t *ir.Table, override config.TableOverride) []*ir.Column {
+	if override.IsOperationDisabled("update") {
+		return nil
+	}
+	var cols []*ir.Column
+	for _, c := range t.Columns {
+		if c.Nullable && !c.IsReadOnly() && !override.IsFieldHidden(c.Name) && !override.IsFieldReadonly(c.Name) {
+			cols = append(cols, c)
+		}
+	}
+	return cols
+}
+
+func resolveImports(t *ir.Table, override config.TableOverride, needsJSON bool) []string {
 	seen := map[string]bool{}
 	var imports []string
 
@@ -105,13 +118,15 @@ func resolveImports(t *ir.Table, override config.TableOverride) []string {
 		}
 	}
 
+	if needsJSON {
+		add("encoding/json")
+	}
 	for _, c := range t.Columns {
 		if override.IsFieldHidden(c.Name) {
 			continue
 		}
 		add(c.GoType.Package)
 	}
-	// M2M link request types may need the target PK's package.
 	for _, m2m := range t.ManyToMany {
 		if m2m.TargetTable.HasPK() {
 			for _, pk := range m2m.TargetTable.PrimaryKeys {
@@ -122,7 +137,6 @@ func resolveImports(t *ir.Table, override config.TableOverride) []string {
 	return imports
 }
 
-// funcMap returns the template helper functions.
 func funcMap() template.FuncMap {
 	return template.FuncMap{
 		"firstPK": func(t *ir.Table) *ir.Column {
@@ -131,82 +145,26 @@ func funcMap() template.FuncMap {
 			}
 			return nil
 		},
-		// isVisible returns true if a column should appear in response structs.
 		"isVisible": func(c *ir.Column, o config.TableOverride) bool {
 			return !o.IsFieldHidden(c.Name) && !c.IsSoftDeleteColumn()
 		},
-		// isWritable returns true if a column should appear in Create/Update structs.
 		"isWritable": func(c *ir.Column, o config.TableOverride) bool {
 			return !c.IsReadOnly() && !o.IsFieldHidden(c.Name) && !o.IsFieldReadonly(c.Name)
 		},
-		// isCreatable returns true if a column should appear in CreateRequest.
-		// Excludes fields that have DB defaults (they're optional on create).
 		"isCreatable": func(c *ir.Column, o config.TableOverride) bool {
 			return !c.IsReadOnly() && !o.IsFieldHidden(c.Name) && !o.IsFieldReadonly(c.Name)
 		},
-		// validationTag returns the validate struct tag for a column (Create requests).
 		"validationTag": func(c *ir.Column) string {
 			return c.ValidationTag()
 		},
-		// updateValidationTag returns the validate struct tag for Update requests.
 		"updateValidationTag": func(c *ir.Column) string {
 			return c.UpdateValidationTag()
 		},
-		// isOperationEnabled returns true if the operation is not disabled.
 		"isOperationEnabled": func(op string, o config.TableOverride) bool {
 			return !o.IsOperationDisabled(op)
 		},
 	}
 }
 
-// typesTemplate is the Go template for a types file.
-// Produces: response struct, create request, update request, list response.
-const typesTemplate = `// Code generated by kiln. DO NOT EDIT.
-// Re-generated on each run. Use hidden_fields/readonly_fields in kiln.yaml to customise.
-// kiln:table={{.Table.Name}} kiln:checksum=__CHECKSUM__
-
-package models
-
-{{if .Imports}}
-import (
-{{range .Imports}}	{{printf "%q" .}}
-{{end}})
-{{end}}
-
-// {{.Table.GoName}} is the response type for a {{.Table.Name}} record.
-type {{.Table.GoName}} struct {
-{{range .Table.Columns}}{{if isVisible . $.Override}}	{{.GoName}} {{.GoType.String}} ` + "`" + `json:"{{.JSONName}}{{if .Nullable}},omitempty{{end}}"` + "`" + `
-{{end}}{{end}}}
-
-{{if isOperationEnabled "create" .Override}}
-// Create{{.Table.GoName}}Request is the request body for POST /{{.Table.Endpoint}}.
-type Create{{.Table.GoName}}Request struct {
-{{range .Table.Columns}}{{if isCreatable . $.Override}}	{{.GoName}} {{if or .Nullable .HasDefault}}*{{end}}{{.GoType.Name}} ` + "`" + `json:"{{.JSONName}}{{if or .Nullable .HasDefault}},omitempty{{end}}"{{with validationTag .}} validate:"{{.}}"{{end}}` + "`" + `
-{{end}}{{end}}}
-{{end}}
-
-{{if isOperationEnabled "update" .Override}}
-// Update{{.Table.GoName}}Request is the request body for PATCH /{{.Table.Endpoint}}/:id.
-// All fields are optional - only non-nil fields are updated.
-type Update{{.Table.GoName}}Request struct {
-{{range .Table.Columns}}{{if isWritable . $.Override}}	{{.GoName}} *{{.GoType.Name}} ` + "`" + `json:"{{.JSONName}},omitempty"{{with updateValidationTag .}} validate:"{{.}}"{{end}}` + "`" + `
-{{end}}{{end}}}
-{{end}}
-
-{{if isOperationEnabled "list" .Override}}
-// List{{.Table.GoNamePlural}}Response is the response body for GET /{{.Table.Endpoint}}.
-type List{{.Table.GoNamePlural}}Response struct {
-	Data     []{{.Table.GoName}} ` + "`" + `json:"data"` + "`" + `
-	Total    int                  ` + "`" + `json:"total"` + "`" + `
-	Page     int                  ` + "`" + `json:"page"` + "`" + `
-	PageSize int                  ` + "`" + `json:"page_size"` + "`" + `
-}
-{{end}}
-
-{{range .Table.ManyToMany}}{{if isOperationEnabled "link" $.Override}}
-// Link{{.TargetTable.GoName}}To{{$.Table.GoName}}Request is the request body for POST /{{$.Table.Endpoint}}/{id}/{{.TargetTable.Endpoint}}.
-type Link{{.TargetTable.GoName}}To{{$.Table.GoName}}Request struct {
-	{{(firstPK .TargetTable).GoName}} {{.TargetTable.PKTypeName}} ` + "`" + `json:"{{(firstPK .TargetTable).JSONName}}" validate:"required"` + "`" + `
-}
-{{end}}{{end}}
-`
+//go:embed templates/types.go.tmpl
+var typesTemplate string

@@ -93,3 +93,30 @@ Response includes total count:
 ```
 
 Default page size is 20. Maximum is 100.
+
+### Cursor (keyset) pagination
+
+Offset pagination counts every matching row on each request and gets slower as
+`page` grows. For large tables use a cursor instead: send an empty `cursor` for
+the first page, then pass back the `next_cursor` from each response.
+
+```bash
+GET /api/v1/users?cursor=&page_size=10
+GET /api/v1/users?cursor=dXNlci0xMA&page_size=10
+```
+
+```json
+{
+  "data": [...],
+  "page_size": 10,
+  "next_cursor": "dXNlci0xMA"
+}
+```
+
+- Rows are ordered by primary key; `sort` cannot be combined with `cursor` (400).
+- Filters still apply. No `total` or `page` is returned, so nothing is counted.
+- `next_cursor` is present whenever a full page came back, so the last request
+  may return an empty `data` array. Stop when `next_cursor` is absent.
+- Available for tables with a single `string`, `uuid` or integer primary key
+  that is not listed in `hidden_fields`.
+- The cursor is opaque: treat it as a string and do not build your own.

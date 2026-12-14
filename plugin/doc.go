@@ -1,9 +1,5 @@
-// Package plugin provides a bob DBInfoPlugin that generates a complete
-// Go REST API using kiln's generators.
-//
-// Instead of running kiln as a standalone CLI, this plugin integrates
-// directly into bob's generation pipeline. Bob reads the schema, kiln
-// generates the API layer with one command, one process.
+// Package plugin provides a bob DBInfoPlugin that generates a Go REST API
+// from bob's schema introspection, in the same run as bob's models.
 //
 // # Usage
 //

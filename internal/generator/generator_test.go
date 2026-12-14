@@ -66,7 +66,6 @@ func testSchema() *ir.Schema {
 		}
 	}
 
-	// Wire up FK: posts.user_id → users.id
 	fk := &ir.ForeignKey{
 		SourceTable:  postsTable,
 		SourceColumn: postsTable.ColumnMap["user_id"],
@@ -88,7 +87,6 @@ func testSchema() *ir.Schema {
 	return schema
 }
 
-// testConfig returns a minimal config pointing output to a temp dir.
 func testConfig(t *testing.T, outDir string) *config.Config {
 	t.Helper()
 	return &config.Config{
@@ -116,10 +114,6 @@ func testConfig(t *testing.T, outDir string) *config.Config {
 		Overrides: map[string]config.TableOverride{},
 	}
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Level 1: File existence tests
-// ─────────────────────────────────────────────────────────────────────────────
 
 func TestGeneratorCreatesExpectedFiles(t *testing.T) {
 	outDir := t.TempDir()
@@ -153,10 +147,6 @@ func TestGeneratorCreatesExpectedFiles(t *testing.T) {
 		}
 	}
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Level 2: Content correctness tests
-// ─────────────────────────────────────────────────────────────────────────────
 
 func TestTypesFileContainsExpectedTypes(t *testing.T) {
 	outDir := t.TempDir()
@@ -198,6 +188,67 @@ func TestTypesFileContainsExpectedTypes(t *testing.T) {
 	}
 }
 
+// Go switch cases do not fall through, so every sortable column must be listed
+// in a single case that assigns SortBy. A case per column left SortBy unset for
+// all but the last column, silently ignoring ?sort=.
+func TestHandlerSortAssignsSortByForEveryColumn(t *testing.T) {
+	outDir := t.TempDir()
+	cfg := testConfig(t, outDir)
+
+	g := generator.New(cfg, testSchema())
+	if err := g.Run(os.Stdout); err != nil {
+		t.Fatalf("generator.Run() failed: %v", err)
+	}
+
+	content, err := os.ReadFile(filepath.Join(outDir, "handlers/users.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(content)
+
+	_, sortSwitch, ok := strings.Cut(src, "switch field {")
+	if !ok {
+		t.Fatal("sort switch not found in handlers/users.go")
+	}
+	caseLine, rest, _ := strings.Cut(sortSwitch, "\n\t\t\tfilter.SortBy = field")
+	if strings.Count(caseLine, "case ") != 1 {
+		t.Errorf("expected one case listing all sortable columns before the SortBy assignment, got:%s", caseLine)
+	}
+	if !strings.Contains(caseLine, `"id", "email", "name"`) {
+		t.Errorf("sortable columns missing from case list: %s", caseLine)
+	}
+	if rest == "" {
+		t.Error("SortBy assignment not found")
+	}
+}
+
+func TestCreateUsesInsertThenLoad(t *testing.T) {
+	for _, driver := range []string{"postgres", "sqlite", "mysql"} {
+		t.Run(driver, func(t *testing.T) {
+			outDir := t.TempDir()
+			cfg := testConfig(t, outDir)
+			cfg.Database.Driver = driver
+
+			if err := generator.New(cfg, testSchema()).Run(os.Stdout); err != nil {
+				t.Fatal(err)
+			}
+			content, err := os.ReadFile(filepath.Join(outDir, "store/users.go"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			src := string(content)
+
+			if !strings.Contains(src, "Insert(setter).One(ctx, s.db)") {
+				t.Error("Create should insert and load in one call")
+			}
+			gotUUID := strings.Contains(src, "uuid.New().String()")
+			if want := driver == "mysql"; gotUUID != want {
+				t.Errorf("uuid.New().String() present = %t, want %t: MySQL must supply the key it reloads by; Postgres and SQLite use RETURNING", gotUUID, want)
+			}
+		})
+	}
+}
+
 func TestUpdateRequestHasNoRequiredTag(t *testing.T) {
 	outDir := t.TempDir()
 	cfg := testConfig(t, outDir)
@@ -213,17 +264,14 @@ func TestUpdateRequestHasNoRequiredTag(t *testing.T) {
 	}
 	src := string(content)
 
-	// Find the UpdateUserRequest struct and check it has no "required" validation.
-	idx := strings.Index(src, "type UpdateUserRequest struct")
-	if idx == -1 {
+	_, afterHeader, found := strings.Cut(src, "type UpdateUserRequest struct")
+	if !found {
 		t.Fatal("UpdateUserRequest not found")
 	}
-	// Extract until the closing brace.
-	end := strings.Index(src[idx:], "\n}")
-	if end == -1 {
+	updateStruct, _, found := strings.Cut(afterHeader, "\n}")
+	if !found {
 		t.Fatal("could not find end of UpdateUserRequest struct")
 	}
-	updateStruct := src[idx : idx+end]
 
 	if strings.Contains(updateStruct, `validate:"required"`) {
 		t.Error("UpdateUserRequest has validate:\"required\" - PATCH fields should all be optional")
@@ -252,18 +300,15 @@ func TestEnumValuesGenerateOneofTag(t *testing.T) {
 	}
 	src := string(content)
 
-	// Create request should have oneof tag.
 	if !strings.Contains(src, `oneof=member moderator admin`) {
 		t.Error("CreateUserRequest should contain oneof=member moderator admin validation tag")
 	}
 
-	// Update request should have omitempty,oneof (not required).
-	idx := strings.Index(src, "type UpdateUserRequest struct")
-	if idx == -1 {
+	_, afterHeader, found := strings.Cut(src, "type UpdateUserRequest struct")
+	if !found {
 		t.Fatal("UpdateUserRequest not found")
 	}
-	end := strings.Index(src[idx:], "\n}")
-	updateStruct := src[idx : idx+end]
+	updateStruct, _, _ := strings.Cut(afterHeader, "\n}")
 
 	if !strings.Contains(updateStruct, `omitempty,oneof=member moderator admin`) {
 		t.Error("UpdateUserRequest should contain omitempty,oneof=member moderator admin")
@@ -341,7 +386,6 @@ func TestChiRouterGeneratesValidGo(t *testing.T) {
 		}
 	}
 
-	// Should NOT contain stdlib mux references.
 	if strings.Contains(src, "http.ServeMux") {
 		t.Error("chi router should not contain http.ServeMux")
 	}
@@ -352,7 +396,6 @@ func TestMapperIsWriteOnce(t *testing.T) {
 	cfg := testConfig(t, outDir)
 	schema := testSchema()
 
-	// First run - should create the mapper
 	g := generator.New(cfg, schema)
 	if err := g.Run(os.Stdout); err != nil {
 		t.Fatalf("first Run() failed: %v", err)
@@ -364,13 +407,11 @@ func TestMapperIsWriteOnce(t *testing.T) {
 		t.Fatalf("reading mapper: %v", err)
 	}
 
-	// Simulate user editing the mapper
 	edited := string(original) + "\n// custom user edit"
 	if err := os.WriteFile(mapperPath, []byte(edited), 0644); err != nil {
 		t.Fatalf("editing mapper: %v", err)
 	}
 
-	// Second run - should NOT overwrite the mapper
 	g2 := generator.New(cfg, schema)
 	if err := g2.Run(os.Stdout); err != nil {
 		t.Fatalf("second Run() failed: %v", err)
@@ -404,7 +445,7 @@ func TestOpenAPIContainsAllTables(t *testing.T) {
 	checks := []string{
 		"/api/v1/users",
 		"/api/v1/posts",
-		"/api/v1/users/{id}/posts", // nested route
+		"/api/v1/users/{id}/posts",
 		"components:",
 		"schemas:",
 		"User:",
@@ -420,10 +461,6 @@ func TestOpenAPIContainsAllTables(t *testing.T) {
 	}
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Level 2: Checksum tests
-// ─────────────────────────────────────────────────────────────────────────────
-
 func TestChecksumIsEmbedded(t *testing.T) {
 	outDir := t.TempDir()
 	cfg := testConfig(t, outDir)
@@ -433,7 +470,6 @@ func TestChecksumIsEmbedded(t *testing.T) {
 		t.Fatalf("generator.Run() failed: %v", err)
 	}
 
-	// Check a generated Go file has a real checksum, not the placeholder.
 	content, err := os.ReadFile(filepath.Join(outDir, "models/users.go"))
 	if err != nil {
 		t.Fatalf("reading models/users.go: %v", err)
@@ -451,7 +487,6 @@ func TestUserEditedFileIsSkipped(t *testing.T) {
 	cfg := testConfig(t, outDir)
 	schema := testSchema()
 
-	// First run - generates files with checksums.
 	g := generator.New(cfg, schema)
 	if err := g.Run(os.Stdout); err != nil {
 		t.Fatalf("first Run() failed: %v", err)
@@ -463,13 +498,11 @@ func TestUserEditedFileIsSkipped(t *testing.T) {
 		t.Fatalf("reading models/users.go: %v", err)
 	}
 
-	// Simulate a user edit.
 	edited := append(original, []byte("\n// user customisation\n")...)
 	if err := os.WriteFile(typesPath, edited, 0644); err != nil {
 		t.Fatalf("writing edited file: %v", err)
 	}
 
-	// Second run - should skip the edited file.
 	g2 := generator.New(cfg, schema)
 	if err := g2.Run(os.Stdout); err != nil {
 		t.Fatalf("second Run() failed: %v", err)
@@ -489,7 +522,6 @@ func TestForceOverwritesEditedFile(t *testing.T) {
 	cfg := testConfig(t, outDir)
 	schema := testSchema()
 
-	// First run.
 	g := generator.New(cfg, schema)
 	if err := g.Run(os.Stdout); err != nil {
 		t.Fatalf("first Run() failed: %v", err)
@@ -501,13 +533,11 @@ func TestForceOverwritesEditedFile(t *testing.T) {
 		t.Fatalf("reading models/users.go: %v", err)
 	}
 
-	// Simulate a user edit.
 	edited := append(original, []byte("\n// user customisation\n")...)
 	if err := os.WriteFile(typesPath, edited, 0644); err != nil {
 		t.Fatalf("writing edited file: %v", err)
 	}
 
-	// Second run with force - should overwrite.
 	g2 := generator.New(cfg, schema)
 	g2.SetForce(true)
 	if err := g2.Run(os.Stdout); err != nil {
@@ -528,7 +558,6 @@ func TestUnmodifiedFileIsRegenerated(t *testing.T) {
 	cfg := testConfig(t, outDir)
 	schema := testSchema()
 
-	// First run.
 	g := generator.New(cfg, schema)
 	if err := g.Run(os.Stdout); err != nil {
 		t.Fatalf("first Run() failed: %v", err)
@@ -540,7 +569,6 @@ func TestUnmodifiedFileIsRegenerated(t *testing.T) {
 		t.Fatalf("reading models/users.go: %v", err)
 	}
 
-	// Second run without edits - file should be regenerated (content unchanged).
 	g2 := generator.New(cfg, schema)
 	if err := g2.Run(os.Stdout); err != nil {
 		t.Fatalf("second Run() failed: %v", err)
@@ -555,12 +583,6 @@ func TestUnmodifiedFileIsRegenerated(t *testing.T) {
 	}
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Level 2: Compilation test
-// ─────────────────────────────────────────────────────────────────────────────
-
-// TestGeneratedFilesParseAsValidGo verifies every generated .go file
-// is syntactically valid Go - no compiler, no network, no go.sum needed.
 func TestSoftDeleteGeneratesCorrectStore(t *testing.T) {
 	outDir := t.TempDir()
 	cfg := testConfig(t, outDir)
@@ -570,7 +592,6 @@ func TestSoftDeleteGeneratesCorrectStore(t *testing.T) {
 		t.Fatalf("generator.Run() failed: %v", err)
 	}
 
-	// Store should have soft delete logic.
 	storeContent, err := os.ReadFile(filepath.Join(outDir, "store/users.go"))
 	if err != nil {
 		t.Fatalf("reading store/users.go: %v", err)
@@ -587,7 +608,6 @@ func TestSoftDeleteGeneratesCorrectStore(t *testing.T) {
 		t.Error("store should NOT contain hard delete (row.Delete) when soft delete is active")
 	}
 
-	// Types should NOT contain deleted_at field.
 	typesContent, err := os.ReadFile(filepath.Join(outDir, "models/users.go"))
 	if err != nil {
 		t.Fatalf("reading models/users.go: %v", err)

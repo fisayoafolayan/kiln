@@ -31,7 +31,7 @@ type Plugin[T, C, I any] struct {
 	opts Options
 }
 
-// New creates a new kiln plugin with the given options.
+// New returns a kiln plugin. ConfigPath defaults to kiln.yaml and Output to os.Stdout.
 func New[T, C, I any](opts Options) *Plugin[T, C, I] {
 	if opts.Output == nil {
 		opts.Output = os.Stdout
@@ -63,7 +63,9 @@ func (p *Plugin[T, C, I]) PlugDBInfo(info *drivers.DBInfo[T, C, I]) error {
 
 	schema := bobadapter.ConvertDBInfo(info, driver, exclude)
 
-	fmt.Fprintf(p.opts.Output, "  [kiln] found %d tables\n", len(schema.Tables))
+	if _, err := fmt.Fprintf(p.opts.Output, "  [kiln] found %d tables\n", len(schema.Tables)); err != nil {
+		return err
+	}
 
 	// Config enum overrides take precedence.
 	for _, t := range schema.Tables {

@@ -1,18 +1,12 @@
 # kiln Makefile - FOR KILN CONTRIBUTORS ONLY
-# ─────────────────────────────────────────────────────────────────────────────
 # This Makefile is for developing kiln itself.
 # If you are a kiln user, you don't need this.
 # Just run: kiln init && kiln generate
-# ─────────────────────────────────────────────────────────────────────────────
 
 BINARY       := kiln
 VERSION      ?= dev
 MODULE       := github.com/fisayoafolayan/kiln
 BUILD_FLAGS  := -ldflags "-X $(MODULE)/internal/cmd.Version=$(VERSION)"
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Database config
-# ─────────────────────────────────────────────────────────────────────────────
 
 # Postgres
 PG_USER      := kiln
@@ -34,10 +28,6 @@ MY_CONTAINER := kiln-test-mysql
 SQLITE_FILE  := $(PWD)/testdata/blog.db
 SQLITE_DSN   := $(SQLITE_FILE)
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Build
-# ─────────────────────────────────────────────────────────────────────────────
-
 .PHONY: build
 build: ## Build the kiln binary
 	go build $(BUILD_FLAGS) -o $(BINARY) ./cmd/kiln
@@ -51,15 +41,6 @@ clean: ## Remove build artifacts and test output
 	rm -f $(BINARY)
 	rm -rf testdata/e2e
 	rm -f $(SQLITE_FILE)
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Bob generators (dev internals)
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Postgres
-# ─────────────────────────────────────────────────────────────────────────────
 
 .PHONY: pg/start
 pg/start: ## Start the Postgres test container
@@ -102,10 +83,6 @@ pg/reset: pg/stop pg/start pg/migrate ## Reset Postgres (stop, start, migrate)
 .PHONY: pg/psql
 pg/psql: ## Open a psql shell against the test database
 	docker exec -it $(PG_CONTAINER) psql -U $(PG_USER) -d $(PG_DB)
-
-# ─────────────────────────────────────────────────────────────────────────────
-# MySQL
-# ─────────────────────────────────────────────────────────────────────────────
 
 .PHONY: my/start
 my/start: ## Start the MySQL test container
@@ -151,10 +128,6 @@ my/reset: my/stop my/start my/migrate ## Reset MySQL (stop, start, migrate)
 my/shell: ## Open a mysql shell against the test database
 	docker exec -it $(MY_CONTAINER) mysql -u $(MY_USER) -p$(MY_PASS) $(MY_DB)
 
-# ─────────────────────────────────────────────────────────────────────────────
-# SQLite (no container needed)
-# ─────────────────────────────────────────────────────────────────────────────
-
 .PHONY: sqlite/migrate
 sqlite/migrate: ## Apply the blog schema to SQLite
 	@echo "  Applying SQLite schema..."
@@ -171,16 +144,8 @@ sqlite/reset: ## Reset the SQLite database
 sqlite/shell: ## Open a sqlite3 shell
 	sqlite3 $(SQLITE_FILE)
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Stop all containers
-# ─────────────────────────────────────────────────────────────────────────────
-
 .PHONY: db/stop/all
 db/stop/all: pg/stop my/stop ## Stop all test containers
-
-# ─────────────────────────────────────────────────────────────────────────────
-# End-to-end tests
-# ─────────────────────────────────────────────────────────────────────────────
 
 .PHONY: e2e/postgres
 e2e/postgres: build pg/start pg/migrate ## Run e2e test against Postgres
@@ -218,6 +183,7 @@ _e2e:
 	@echo ""
 	@echo "  ── $(DRIVER) ──────────────────────────────────"
 	$(eval E2E_DIR := testdata/e2e/$(DRIVER))
+	@rm -rf $(E2E_DIR)
 	@mkdir -p $(E2E_DIR)
 	@{ \
 		echo 'version: 1'; \
@@ -250,7 +216,6 @@ _e2e:
 	} > $(E2E_DIR)/kiln.yaml
 	cd $(E2E_DIR) && go mod init blogapi 2>/dev/null || true
 	cd $(E2E_DIR) && ../../../kiln generate
-	cd $(E2E_DIR) && go get github.com/stephenafamo/bob@v0.42.0
 	cd $(E2E_DIR) && go get github.com/aarondl/opt
 	cd $(E2E_DIR) && go get github.com/gofrs/uuid/v5
 	@if [ "$(DRIVER)" = "postgres" ]; then \
@@ -261,6 +226,8 @@ _e2e:
 		cd $(E2E_DIR) && go get github.com/mattn/go-sqlite3; \
 	fi
 	cd $(E2E_DIR) && go mod tidy
+	cd $(E2E_DIR) && go vet ./...
+	cd $(E2E_DIR) && go build ./...
 	@echo "  ✓ $(DRIVER) output written to $(E2E_DIR)/generated/"
 
 .PHONY: e2e/inspect
@@ -272,13 +239,13 @@ e2e/clean: ## Remove all e2e test output
 	rm -rf testdata/e2e
 	@echo "  ✓ e2e output cleaned"
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Development
-# ─────────────────────────────────────────────────────────────────────────────
-
 .PHONY: test
 test: ## Run unit tests
 	go test ./...
+
+.PHONY: test/e2e
+test/e2e: ## Generate, compile and run an API against SQLite; Postgres/MySQL run when their DSN env vars are set
+	go test -tags e2e -count=1 ./e2e
 
 .PHONY: test/short
 test/short: ## Run unit tests skipping compilation tests
@@ -305,10 +272,6 @@ tidy: ## Tidy go modules
 .PHONY: fmt
 fmt: ## Format all Go source files
 	gofmt -w .
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Help
-# ─────────────────────────────────────────────────────────────────────────────
 
 .PHONY: help
 help: ## Show this help message

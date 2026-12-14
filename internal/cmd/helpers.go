@@ -8,7 +8,6 @@ import (
 	"strings"
 )
 
-// prompt prints a label with an optional default and reads a line from stdin.
 func prompt(r *bufio.Reader, label, defaultVal string) string {
 	if defaultVal != "" {
 		fmt.Printf("%s [%s]: ", label, defaultVal)
@@ -26,7 +25,6 @@ func prompt(r *bufio.Reader, label, defaultVal string) string {
 	return line
 }
 
-// confirm prints a yes/no prompt and returns true if the user answers y.
 func confirm(label string) bool {
 	r := bufio.NewReader(os.Stdin)
 	fmt.Printf("%s [y/N]: ", label)

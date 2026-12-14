@@ -2,34 +2,23 @@ package ir
 
 import "testing"
 
-// ─────────────────────────────────────────────────────────────────────────────
-// toPascalCase
-// ─────────────────────────────────────────────────────────────────────────────
-
 func TestToPascalCase(t *testing.T) {
 	cases := []struct {
 		input string
 		want  string
 	}{
-		// Regular tables
 		{"users", "User"},
 		{"posts", "Post"},
 		{"tags", "Tag"},
 		{"comments", "Comment"},
-
-		// Irregular plurals
 		{"categories", "Category"},
 		{"statuses", "Status"},
 		{"analyses", "Analysis"},
 		{"people", "Person"},
 		{"children", "Child"},
-
-		// Multi-word snake_case
 		{"user_profiles", "UserProfile"},
 		{"blog_posts", "BlogPost"},
 		{"api_keys", "ApiKey"},
-
-		// Already singular
 		{"user", "User"},
 		{"post", "Post"},
 	}
@@ -44,16 +33,11 @@ func TestToPascalCase(t *testing.T) {
 	}
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// toGoFieldName
-// ─────────────────────────────────────────────────────────────────────────────
-
 func TestToGoFieldName(t *testing.T) {
 	cases := []struct {
 		input string
 		want  string
 	}{
-		// Common initialisms
 		{"id", "ID"},
 		{"user_id", "UserID"},
 		{"post_id", "PostID"},
@@ -61,16 +45,12 @@ func TestToGoFieldName(t *testing.T) {
 		{"html_url", "HTMLURL"},
 		{"created_at", "CreatedAt"},
 		{"updated_at", "UpdatedAt"},
-
-		// Regular fields
 		{"email", "Email"},
 		{"name", "Name"},
 		{"body", "Body"},
 		{"role", "Role"},
 		{"status", "Status"},
 		{"bio", "Bio"},
-
-		// Multi-word
 		{"published_at", "PublishedAt"},
 		{"first_name", "FirstName"},
 		{"last_name", "LastName"},
@@ -85,10 +65,6 @@ func TestToGoFieldName(t *testing.T) {
 		})
 	}
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// toSnakeCase
-// ─────────────────────────────────────────────────────────────────────────────
 
 func TestToSnakeCase(t *testing.T) {
 	cases := []struct {
@@ -112,10 +88,6 @@ func TestToSnakeCase(t *testing.T) {
 	}
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// toKebabCase
-// ─────────────────────────────────────────────────────────────────────────────
-
 func TestToKebabCase(t *testing.T) {
 	cases := []struct {
 		input string
@@ -136,10 +108,6 @@ func TestToKebabCase(t *testing.T) {
 		})
 	}
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Table.GoName and Table.GoNamePlural
-// ─────────────────────────────────────────────────────────────────────────────
 
 func TestTableGoName(t *testing.T) {
 	cases := []struct {
@@ -168,10 +136,6 @@ func TestTableGoName(t *testing.T) {
 		})
 	}
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Table.Endpoint
-// ─────────────────────────────────────────────────────────────────────────────
 
 func TestTableEndpoint(t *testing.T) {
 	cases := []struct {

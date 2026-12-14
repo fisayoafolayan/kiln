@@ -44,10 +44,10 @@ go run cmd/server/main.go
 
 You immediately get:
 
-- `GET /api/v1/users` - list with pagination, filtering & sorting
+- `GET /api/v1/users` - list with pagination (offset or cursor), filtering & sorting
 - `POST /api/v1/users` - create with validation (enum-checked `role`)
 - `GET /api/v1/users/{id}` - get by ID
-- `PATCH /api/v1/users/{id}` - partial update
+- `PATCH /api/v1/users/{id}` - partial update (send `null` to clear a nullable field)
 - `DELETE /api/v1/users/{id}` - delete
 - `GET /api/v1/posts` - list posts (soft-deleted posts excluded automatically)
 - `DELETE /api/v1/posts/{id}` - soft-delete (sets `deleted_at`, doesn't remove)

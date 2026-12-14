@@ -12,11 +12,9 @@ func TestComputeChecksum(t *testing.T) {
 	if len(sum) != 64 {
 		t.Fatalf("expected 64-char hex digest, got %d chars: %s", len(sum), sum)
 	}
-	// Same input must produce same output.
 	if computeChecksum(content) != sum {
 		t.Fatal("checksum is not deterministic")
 	}
-	// Different input must produce different output.
 	if computeChecksum([]byte("hello world!")) == sum {
 		t.Fatal("different content produced same checksum")
 	}
@@ -26,12 +24,10 @@ func TestEmbedChecksum(t *testing.T) {
 	content := []byte("// kiln:checksum=__CHECKSUM__\npackage foo\n")
 	result := embedChecksum(content)
 
-	// Placeholder must be replaced.
 	if string(result) == string(content) {
 		t.Fatal("placeholder was not replaced")
 	}
 
-	// Must contain a 64-char hex digest.
 	m := checksumRe.FindSubmatch(result)
 	if m == nil {
 		t.Fatal("result does not contain a valid checksum")
@@ -54,7 +50,9 @@ func TestFileIsUserModified_NonExistent(t *testing.T) {
 func TestFileIsUserModified_NoChecksum(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.go")
-	os.WriteFile(path, []byte("package foo\n"), 0644)
+	if err := os.WriteFile(path, []byte("package foo\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	modified, err := FileIsUserModified(path)
 	if err != nil {
@@ -69,10 +67,11 @@ func TestFileIsUserModified_Unmodified(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.go")
 
-	// Write a file with a valid embedded checksum.
 	content := []byte("// kiln:checksum=__CHECKSUM__\npackage foo\n")
 	final := embedChecksum(content)
-	os.WriteFile(path, final, 0644)
+	if err := os.WriteFile(path, final, 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	modified, err := FileIsUserModified(path)
 	if err != nil {
@@ -87,12 +86,12 @@ func TestFileIsUserModified_Modified(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.go")
 
-	// Write a file with a valid embedded checksum, then modify it.
 	content := []byte("// kiln:checksum=__CHECKSUM__\npackage foo\n")
 	final := embedChecksum(content)
-	// Append some user edit.
 	final = append(final, []byte("// user edit\n")...)
-	os.WriteFile(path, final, 0644)
+	if err := os.WriteFile(path, final, 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	modified, err := FileIsUserModified(path)
 	if err != nil {
@@ -107,8 +106,9 @@ func TestFileIsUserModified_LiteralPlaceholder(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.go")
 
-	// File with the literal __CHECKSUM__ (never had a real checksum).
-	os.WriteFile(path, []byte("// kiln:checksum=__CHECKSUM__\npackage foo\n"), 0644)
+	if err := os.WriteFile(path, []byte("// kiln:checksum=__CHECKSUM__\npackage foo\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	modified, err := FileIsUserModified(path)
 	if err != nil {

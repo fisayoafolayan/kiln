@@ -47,7 +47,6 @@ Let's get started.`)
 
 			modelsDir := "./models"
 
-			// --- Write kiln.yaml ---
 			dsnField := ""
 			if dsn != "" {
 				dsnField = fmt.Sprintf("  dsn: %q", dsn)

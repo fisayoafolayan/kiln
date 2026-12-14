@@ -34,6 +34,7 @@ generate:                       # toggle individual layers
   handlers: true
   router: true
   openapi: true
+  tests: false                  # opt in: fake store + starter handler tests (off by default)
 
 openapi:
   enabled: true

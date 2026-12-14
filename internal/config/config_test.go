@@ -8,7 +8,6 @@ import (
 	"github.com/fisayoafolayan/kiln/internal/config"
 )
 
-// writeConfig writes a kiln.yaml to a temp dir and returns the path.
 func writeConfig(t *testing.T, content string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -18,10 +17,6 @@ func writeConfig(t *testing.T, content string) string {
 	}
 	return path
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Load - valid configs
-// ─────────────────────────────────────────────────────────────────────────────
 
 func TestLoad_MinimalValid(t *testing.T) {
 	path := writeConfig(t, `
@@ -35,7 +30,6 @@ database:
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// Defaults applied
 	if cfg.Output.Dir != "./generated" {
 		t.Errorf("Output.Dir = %q, want ./generated", cfg.Output.Dir)
 	}
@@ -133,10 +127,6 @@ database:
 	}
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Load - invalid configs
-// ─────────────────────────────────────────────────────────────────────────────
-
 func TestLoad_MissingFile(t *testing.T) {
 	_, err := config.Load("/nonexistent/kiln.yaml")
 	if err == nil {
@@ -202,10 +192,6 @@ database:
 	}
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// ShouldGenerateTable
-// ─────────────────────────────────────────────────────────────────────────────
-
 func TestShouldGenerateTable_NoFilter(t *testing.T) {
 	path := writeConfig(t, `
 version: 1
@@ -266,10 +252,6 @@ tables:
 		t.Error("post_tags should NOT be generated")
 	}
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// GenerateConfig.IsEnabled
-// ─────────────────────────────────────────────────────────────────────────────
 
 func TestGenerateConfig_DefaultsAllEnabled(t *testing.T) {
 	path := writeConfig(t, `
