@@ -55,7 +55,7 @@ jobs:
 
       - uses: golangci/golangci-lint-action@v8
         with:
-          version: v2.5
+          version: v2.16.0
 
   e2e:
     name: End-to-end (${{ matrix.database }})
@@ -99,8 +99,6 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # The sqlite case needs no server; the database cases read their DSN from
-      # these variables and skip when they are unset.
       - name: End-to-end test
         env:
           KILN_E2E_POSTGRES_DSN: postgres://kiln:kiln@127.0.0.1:5432/blog?sslmode=disable
