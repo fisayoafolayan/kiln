@@ -6,3 +6,7 @@ coverage.out
 coverage.html
 .idea
 site/
+# VitePress docs
+node_modules/
+docs/.vitepress/dist/
+docs/.vitepress/cache/

@@ -71,30 +71,25 @@ overrides:
 ```
 
 ## Database Config
+::: code-group
 
-=== "Postgres"
+```yaml [postgres]
+database:
+  driver: postgres
+  dsn: "postgres://user:pass@localhost:5432/mydb?sslmode=disable"
+```
 
-    ```yaml
-    database:
-      driver: postgres
-      dsn: "postgres://user:pass@localhost:5432/mydb?sslmode=disable"
-    ```
+```yaml [mysql]
+database:
+  driver: mysql
+  dsn: "user:pass@tcp(localhost:3306)/mydb?parseTime=true"
+```
 
-=== "MySQL"
-
-    ```yaml
-    database:
-      driver: mysql
-      dsn: "user:pass@tcp(localhost:3306)/mydb?parseTime=true"
-    ```
-
-=== "SQLite"
-
-    ```yaml
-    database:
-      driver: sqlite
-      dsn: "./mydb.db"
-    ```
+```yaml [sqlite]
+database:
+  driver: sqlite
+  dsn: "./mydb.db"
+```
 
 Use an environment variable instead of hardcoding the DSN:
 
@@ -119,3 +114,4 @@ Every table can be customized independently under `overrides`:
 | `enums` | Allowed values per column |
 | `disable_filters` | Opt-out of filtering entirely |
 | `disable_sorting` | Opt-out of sorting entirely |
+:::

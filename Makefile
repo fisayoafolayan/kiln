@@ -273,6 +273,22 @@ tidy: ## Tidy go modules
 fmt: ## Format all Go source files
 	gofmt -w .
 
+.PHONY: docs/install
+docs/install: ## Install docs dependencies (npm ci)
+	npm ci
+
+.PHONY: docs/dev
+docs/dev: docs/install ## Serve the docs locally with live reload
+	npx vitepress dev docs
+
+.PHONY: docs/build
+docs/build: docs/install ## Build the static docs site into docs/.vitepress/dist
+	npx vitepress build docs
+
+.PHONY: docs/preview
+docs/preview: ## Serve the last docs build locally
+	npx vitepress preview docs
+
 .PHONY: help
 help: ## Show this help message
 	@echo ""
@@ -292,6 +308,10 @@ help: ## Show this help message
 	@echo ""
 	@echo "End-to-end:"
 	@grep -E '^e2e/[a-zA-Z_%-]+:.*##' $(MAKEFILE_LIST) \
+		| awk 'BEGIN {FS = ":.*##"}; {printf "  %-22s %s\n", $$1, $$2}'
+	@echo ""
+	@echo "Docs:"
+	@grep -E '^docs/[a-zA-Z_%-]+:.*##' $(MAKEFILE_LIST) \
 		| awk 'BEGIN {FS = ":.*##"}; {printf "  %-22s %s\n", $$1, $$2}'
 	@echo ""
 	@echo "Build & dev:"

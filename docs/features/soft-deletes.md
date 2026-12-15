@@ -41,21 +41,17 @@ The column must be:
 - A timestamp type (`TIMESTAMPTZ` in Postgres, `DATETIME` in MySQL/SQLite)
 
 ## Database Support
+::: code-group
 
-=== "Postgres"
+```sql [postgres]
+deleted_at TIMESTAMPTZ
+```
 
-    ```sql
-    deleted_at TIMESTAMPTZ
-    ```
+```sql [mysql]
+deleted_at DATETIME
+```
 
-=== "MySQL"
-
-    ```sql
-    deleted_at DATETIME
-    ```
-
-=== "SQLite"
-
-    ```sql
-    deleted_at DATETIME
-    ```
+```sql [sqlite]
+deleted_at DATETIME
+```
+:::

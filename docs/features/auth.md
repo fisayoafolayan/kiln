@@ -49,24 +49,21 @@ auth:
 Generates middleware that extracts a Bearer token from the Authorization header. You add your JWT verification logic (issuer, audience, signing key).
 
 ## How It's Wired
+::: code-group
 
-=== "stdlib"
+```go [stdlib]
+// cmd/server/main.go
+handler := auth.Middleware(mux)
+http.ListenAndServe(addr, handler)
+```
 
-    ```go
-    // cmd/server/main.go
-    handler := auth.Middleware(mux)
-    http.ListenAndServe(addr, handler)
-    ```
-
-=== "chi"
-
-    ```go
-    // cmd/server/main.go
-    r := chi.NewRouter()
-    r.Use(auth.Middleware)
-    generated.RegisterRoutes(r, ...)
-    http.ListenAndServe(addr, r)
-    ```
+```go [chi]
+// cmd/server/main.go
+r := chi.NewRouter()
+r.Use(auth.Middleware)
+generated.RegisterRoutes(r, ...)
+http.ListenAndServe(addr, r)
+```
 
 ## Customizing
 
@@ -79,3 +76,4 @@ The middleware file is write-once. Edit it freely:
 - Extract user info into request context
 
 kiln will never overwrite your changes.
+:::
