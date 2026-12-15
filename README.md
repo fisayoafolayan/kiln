@@ -2,9 +2,10 @@
 
 [![Go Version](https://img.shields.io/badge/go-%3E%3D1.26-blue)](https://golang.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Go Report Card](https://goreportcard.com/badge/github.com/fisayoafolayan/kiln)](https://goreportcard.com/report/github.com/fisayoafolayan/kiln)
 [![Docs](https://img.shields.io/badge/docs-kiln.fisayoafolayan.com-blue)](https://kiln.fisayoafolayan.com)
 [![Release](https://img.shields.io/github/v/release/fisayoafolayan/kiln)](https://github.com/fisayoafolayan/kiln/releases)
+[![CI](https://github.com/fisayoafolayan/kiln/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fisayoafolayan/kiln/actions/workflows/ci.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/fisayoafolayan/kiln.svg)](https://pkg.go.dev/github.com/fisayoafolayan/kiln)
 
 > Schema in. API out.
 
