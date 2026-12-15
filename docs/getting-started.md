@@ -7,7 +7,6 @@ From database schema to running API in under 5 minutes.
 - Go 1.26 or later
 - Docker (for running a local database)
 - Postgres 18, MySQL 8 or SQLite. These are the versions kiln's test suite runs against.
-- A Postgres, MySQL/MariaDB, or SQLite database
 
 ## Install
 

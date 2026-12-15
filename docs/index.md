@@ -13,7 +13,8 @@ Your API doesn't match anymore. Tests pass. CI is green. Production breaks.
 
 This is **schema drift**. kiln eliminates it. One command regenerates your
 entire API layer from the database schema. Think of kiln as a compiler: the
-schema is the input, and the generated API is the output.
+schema is the input, and the generated API is the output. Unlike a compiler,
+kiln leaves the files you've edited alone, so the output is yours to change.
 
 ## Quick Example
 
@@ -54,7 +55,8 @@ You immediately get:
 - `GET /api/v1/users/{id}/posts` - nested route from FK relationship
 - OpenAPI spec at `docs/openapi.yaml`
 
-Relationships in your database automatically become API routes.
+Foreign keys become nested routes automatically, such as `/users/{id}/posts`.
+Junction tables become many-to-many link and unlink endpoints. See [Many-to-Many](features/many-to-many.md).
 
 The generated code uses [bob](https://github.com/stephenafamo/bob) (a query
 builder) for database access. There is no runtime dependency on kiln - you

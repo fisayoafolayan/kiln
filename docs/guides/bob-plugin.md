@@ -139,7 +139,7 @@ The rest of the setup is the same.
 | Other bob plugins | Not supported | Add as many as you want |
 | Recommended for | Most projects | Teams with existing bob pipelines |
 
-Both produce identical output. The plugin just changes how bob and kiln are
+Both produce identical output. The plugin changes how bob and kiln are
 orchestrated.
 
 ## Example

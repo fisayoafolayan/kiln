@@ -38,6 +38,10 @@ func Middleware(next http.Handler) http.Handler {
 }
 ```
 
+The generated middleware only checks that a key is present. Any non-empty key
+is accepted until you replace the `TODO` with real validation. Do that before
+deploying, or the API is effectively unauthenticated.
+
 ### JWT
 
 ```yaml

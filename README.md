@@ -998,7 +998,7 @@ error pointing you to `kiln init`.
 - **Not a framework** - no runtime control, no hidden magic
 - **Not one-shot scaffolding** - regenerate safely as your schema evolves
 
-kiln is a compiler for APIs. Schema in, Go code out. Delete kiln and the code still compiles.
+kiln is a compiler for APIs. Schema in, Go code out. Delete kiln and the code still compiles. Unlike a compiler, kiln leaves the files you've edited alone, so the output is yours to change.
 
 ---
 
